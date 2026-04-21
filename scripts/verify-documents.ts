@@ -54,7 +54,13 @@ async function makeTestPdf(): Promise<Buffer> {
 
 async function getAnyProjectId(firmId: string): Promise<string> {
   const rows = await withFirm(firmId, (tx) => tx.select({ id: projects.id }).from(projects));
-  return rows[0]!.id;
+  if (rows[0]) return rows[0].id;
+  // Previous verify scripts may have cleaned the default project — create one.
+  return withFirm(firmId, async (tx) => {
+    const [c] = await tx.insert(clients).values({ firmId, name: "Doc Verify Client" }).returning();
+    const [p] = await tx.insert(projects).values({ firmId, clientId: c!.id, name: "Doc Verify Project" }).returning();
+    return p!.id;
+  });
 }
 
 async function main() {

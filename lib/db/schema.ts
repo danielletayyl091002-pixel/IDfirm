@@ -31,8 +31,9 @@ export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "
 export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
 export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "viewed", "accepted", "rejected", "expired"]);
+export const quoteKind = pgEnum("quote_kind", ["original", "variation"]);
 export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
-export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final"]);
+export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final", "variation"]);
 export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
 export const laborUnit = pgEnum("labor_unit", ["per_sqft", "per_day", "lump_sum"]);
 export const memorySourceType = pgEnum("memory_source_type", ["quote", "contract", "project_note"]);
@@ -157,6 +158,9 @@ export const quotes = pgTable(
     projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
     version: integer("version").notNull().default(1),
     status: quoteStatus("status").notNull().default("draft"),
+    kind: quoteKind("kind").notNull().default("original"),
+    parentQuoteId: uuid("parent_quote_id"),
+    createdByUserId: uuid("created_by_user_id"),
     subtotalCents: moneyCents("subtotal_cents").notNull().default(0),
     gstCents: moneyCents("gst_cents").notNull().default(0),
     totalCents: moneyCents("total_cents").notNull().default(0),
@@ -209,6 +213,8 @@ export const contracts = pgTable(
     termsVersion: text("terms_version").notNull().default("v1"),
     templateVersion: text("template_version").notNull().default("v1"),
     agentRunId: uuid("agent_run_id"),
+    currentValueCents: integer("current_value_cents").notNull().default(0),
+    currentGstCents: integer("current_gst_cents").notNull().default(0),
     ...timestamps,
   },
   (t) => [index("contracts_firm_id_idx").on(t.firmId)]
@@ -228,6 +234,7 @@ export const invoices = pgTable(
     invoiceNumber: text("invoice_number"),
     paymentMethod: text("payment_method"),
     paymentReference: text("payment_reference"),
+    variationQuoteId: uuid("variation_quote_id"),
     dueDate: timestamp("due_date", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
@@ -655,10 +662,34 @@ export const FIRM_SCOPED_TABLES = [
   "metrics_snapshots",
   "report_runs",
   "firm_contract_templates",
+  "comms_messages",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
 export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
+
+export const commsMessages = pgTable(
+  "comms_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    projectId: uuid("project_id"),
+    direction: text("direction").notNull(),              // 'inbound' | 'outbound'
+    channel: text("channel").notNull(),                  // portal | email | whatsapp | sms | phone_note
+    subject: text("subject"),
+    body: text("body").notNull(),
+    authorUserId: uuid("author_user_id"),
+    relatedQuoteId: uuid("related_quote_id"),
+    relatedContractId: uuid("related_contract_id"),
+    relatedInvoiceId: uuid("related_invoice_id"),
+    status: text("status").notNull().default("queued"),  // queued | sent | failed | delivered | read
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    externalMessageId: text("external_message_id"),
+    ...timestamps,
+  },
+  (t) => [index("comms_messages_firm_created_idx").on(t.firmId, t.createdAt)]
+);
 
 /** Tables with bespoke RLS policies — tested separately. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

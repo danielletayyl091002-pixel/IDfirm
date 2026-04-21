@@ -75,11 +75,25 @@ export async function recordClientEvent(token: string, kind: "commented" | "reje
   return { ok: true, event: kind === "rejected" ? "rejected" : "comment" };
 }
 
-export async function acceptQuoteByToken(token: string, templateVersion = "v1"): Promise<PortalActionResult & { contractId?: string; invoiceId?: string }> {
+export async function acceptQuoteByToken(token: string, templateVersion = "v1"): Promise<PortalActionResult & { contractId?: string; invoiceId?: string; kind?: "original" | "variation"; newContractValueCents?: number }> {
   const view = await getQuoteByToken(token);
   if (!view.ok) return { ok: false, code: view.code };
   if (view.quote.status === "accepted") return { ok: false, code: "already_accepted" };
   if (view.quote.status !== "sent") return { ok: false, code: "invalid_status" };
+
+  // Branch on kind: variations go through acceptVariation which updates
+  // the parent contract's current_value_cents + creates a variation invoice.
+  const [kindProbe] = await db.select({ kind: quotes.kind }).from(quotes).where(eq(quotes.id, view.quote.id));
+  if (kindProbe?.kind === "variation") {
+    const { acceptVariation } = await import("./variations");
+    const r = await acceptVariation(view.firm.id, view.quote.id);
+    if (!r.ok) return { ok: false, code: r.code === "no_parent_contract" ? "not_viewable" : r.code === "already_accepted" ? "already_accepted" : "invalid_status" };
+    return {
+      ok: true, event: "accepted",
+      kind: "variation", contractId: r.contractId, invoiceId: r.invoiceId,
+      newContractValueCents: r.newContractValueCents,
+    };
+  }
 
   return withFirm(view.firm.id, async (tx) => {
     const [locked] = await tx.execute(dsql`SELECT id, status FROM quotes WHERE id = ${view.quote.id} FOR UPDATE`) as unknown as { id: string; status: string }[];

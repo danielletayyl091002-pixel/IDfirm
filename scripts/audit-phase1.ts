@@ -286,7 +286,7 @@ function check7_rlsTest() {
 
 /**
  * Standing deferrals — surfaced on every audit run so no-one forgets.
- * These are NOT gate failures; they're known gaps with explicit Phase 2 plans.
+ * These are NOT gate failures; they're known gaps with explicit later-phase plans.
  */
 const STANDING_DEFERRALS: CheckResult[] = [
   {
@@ -294,7 +294,21 @@ const STANDING_DEFERRALS: CheckResult[] = [
     name: "report_definitions global-template read (Case C-i)",
     status: "deferred",
     detail:
-      "Firm A reading a report_definitions row with firm_id IS NULL is not asserted. Requires a BYPASSRLS admin role to seed the global, which lands in Phase 2. Policy logic (`USING (firm_id IS NULL OR firm_id = current_firm_id())`) is trivial; risk low. Re-enable in tests/rls when admin role exists.",
+      "Firm A reading a report_definitions row with firm_id IS NULL is not asserted. Requires a BYPASSRLS admin role to seed the global. Promote to Phase 3.",
+  },
+  {
+    id: 8,
+    name: "Every agent stub tested for graceful missing_api_key",
+    status: "deferred",
+    detail:
+      "Phase 3 will gate. Scaffolding: every non-supervisor lib/agents/*.ts must have a vitest test asserting the stub returns {ok:false, code:'missing_api_key'} when ANTHROPIC_API_KEY is unset.",
+  },
+  {
+    id: 9,
+    name: "Every firm-scoped route uses withFirm",
+    status: "deferred",
+    detail:
+      "Phase 3 will gate via a static scan of app/dashboard + app/api route handlers that SELECT/INSERT/UPDATE/DELETE without a withFirm wrapper. Intentional exceptions: getQuoteByToken (portal read), listDevUsers (dev-only), report_runs logging via withFirm already.",
   },
 ];
 

@@ -39,3 +39,16 @@ Two filters for any new item added here:
 - Pivoting Phase 1 to receipt OCR / expense management — commodity, not the pain point. Pilot firms bleed time on quotes, not receipts.
 - Switching orchestration to LangGraph / CrewAI — custom supervisor is working, adding a framework adds dependency surface without solving a problem we have.
 - Autonomous tax filing or autonomous bank transfers — not in scope at any phase. Human approval gate is permanent.
+
+## Phase 3 — deferred from Phase 2 close (slice 2D)
+
+- Event-based stage timestamps on pipeline report (qualified→quoted, quoted→sent, sent→accepted). Currently only new→qualified is computed.
+- Real WhatsApp / email delivery for comms_messages (status='queued' today). Adapter in lib/comms/ when channels land.
+- Real e-signature (DocuSign / Dropbox Sign) — current Phase 1 portal sign is name + IP capture only.
+- Real payment rail (HitPay / Stripe SG). Current payment_runs.execute marks invoices paid manually with payment_method='manual'.
+- Xero sync — bidirectional for supplier_invoices and customer invoices. `integrations` table already exists; wire OAuth + sync_runs.
+- Click-through filtering on report charts (drill-down from a bar to its underlying rows). Charts are informational only.
+- NL Q&A layer over reports (agent mode). Report narrator stub exists but returns not_implemented.
+- Line-level GRN ↔ PO ↔ invoice mapping. Current 3-way match matches invoice-line → PO-line only; receipt side is aggregate.
+- Real signed URLs via Supabase Storage — replace the /api/documents/download proxy used in Phase 2 disk storage.
+- Promote audit checks 8 + 9 (agent stubs tested, firm-scoped route uses withFirm) from DEFERRED to PASS/FAIL.

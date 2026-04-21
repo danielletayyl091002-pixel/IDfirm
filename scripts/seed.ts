@@ -247,6 +247,12 @@ async function seedFirm(opts: {
       VALUES (${opts.firmId}, 'v1', ${CONTRACT_TEMPLATE_V1})
       ON CONFLICT (firm_id, version) DO NOTHING
     `;
+
+    // Phase 2 close: seed a single comms_messages row per firm.
+    await tx`
+      INSERT INTO comms_messages (firm_id, client_id, direction, channel, body, status)
+      VALUES (${opts.firmId}, ${client1!.id}, 'outbound', 'phone_note', 'Seed note', 'sent')
+    `;
   });
 }
 

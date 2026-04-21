@@ -105,6 +105,7 @@ function minimalInsert(table: string, firmId: string): string {
     metrics_snapshots: `INSERT INTO metrics_snapshots (firm_id, metric_key, period_type, period_start, period_end, value) VALUES ('${firmId}', 'x', 'daily', now(), now(), '{}'::jsonb)`,
     report_runs: `INSERT INTO report_runs (firm_id, definition_id) VALUES ('${firmId}', '${newUuid}')`,
     firm_contract_templates: `INSERT INTO firm_contract_templates (firm_id, version, content_md) VALUES ('${firmId}', 'verify-${Math.random()}', 'x')`,
+    comms_messages: `INSERT INTO comms_messages (firm_id, client_id, direction, channel, body) VALUES ('${firmId}', '${newUuid}', 'outbound', 'phone_note', 'x')`,
   };
   const stmt = rows[table];
   if (!stmt) throw new Error(`minimalInsert: no template for ${table}`);

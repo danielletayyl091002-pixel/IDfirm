@@ -33,6 +33,7 @@ export const FIRM_SCOPED_TABLES = [
   "metrics_snapshots",
   "report_runs",
   "firm_contract_templates",
+  "comms_messages",
 ] as const;
 
 export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
