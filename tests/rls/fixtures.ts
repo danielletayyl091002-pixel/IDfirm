@@ -32,7 +32,10 @@ export const FIRM_SCOPED_TABLES = [
   "sync_runs",
   "metrics_snapshots",
   "report_runs",
+  "firm_contract_templates",
 ] as const;
+
+export const NON_ID_FIRM_SCOPED_TABLES = ["invoice_number_sequences"] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

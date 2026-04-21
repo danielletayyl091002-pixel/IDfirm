@@ -28,13 +28,20 @@ async function seedFirm(opts: {
   clientName: string;
   budgetMinCents: number;
   budgetMaxCents: number;
+  invoicePrefix: string;
+  depositPctBps: number;
+  casetrustRegistered: boolean;
+  casetrustNumber: string | null;
 }) {
   await client.begin(async (tx) => {
     await tx`SELECT set_config('app.firm_id', ${opts.firmId}, true)`;
 
     await tx`
-      INSERT INTO firms (id, name, slug, uen, casetrust_number, gst_registered)
-      VALUES (${opts.firmId}, ${opts.firmName}, ${opts.slug}, ${opts.uen}, ${"CT-" + opts.uen}, true)
+      INSERT INTO firms (id, name, slug, uen, casetrust_number, casetrust_registered,
+                         gst_registered, invoice_number_prefix, default_deposit_pct_bps)
+      VALUES (${opts.firmId}, ${opts.firmName}, ${opts.slug}, ${opts.uen},
+              ${opts.casetrustNumber}, ${opts.casetrustRegistered},
+              true, ${opts.invoicePrefix}, ${opts.depositPctBps})
     `;
 
     const [designer] = await tx<{ id: string }[]>`
@@ -234,8 +241,49 @@ async function seedFirm(opts: {
       INSERT INTO report_runs (firm_id, definition_id, output_url, delivered_to)
       VALUES (${opts.firmId}, ${def!.id}, NULL, ${tx.json([])})
     `;
+
+    await tx`
+      INSERT INTO firm_contract_templates (firm_id, version, content_md)
+      VALUES (${opts.firmId}, 'v1', ${CONTRACT_TEMPLATE_V1})
+      ON CONFLICT (firm_id, version) DO NOTHING
+    `;
   });
 }
+
+const CONTRACT_TEMPLATE_V1 = `INTERIOR DESIGN SERVICES AGREEMENT
+
+Between: \${firm_name} (UEN: \${firm_uen})
+And: \${client_name}, residing at \${client_address}
+
+Project: \${project_name}
+Site Address: \${project_address}
+
+1. SCOPE OF WORK
+\${scope_summary}
+
+2. CONTRACT VALUE
+Total contract value: SGD \${total_sgd} (inclusive of GST at \${gst_rate}%)
+
+3. PAYMENT SCHEDULE
+\${payment_schedule_text}
+
+4. TIMELINE
+\${timeline_text}
+
+5. VARIATIONS
+Any variation to the scope shall be documented as a Variation Order and may affect the contract value and timeline. No verbal variations shall be enforceable.
+
+6. CASETRUST
+\${casetrust_block}
+
+7. PDPA
+By signing, the Client consents to \${firm_name}'s collection and processing of personal data for the purposes of this Project, in accordance with the Personal Data Protection Act 2012 (Singapore).
+
+8. GOVERNING LAW
+This Agreement is governed by the laws of Singapore.
+
+Signed at \${signed_location} on \${signed_date}
+By: \${signed_by_name}`;
 
 async function main() {
   console.log("clearing existing seed data...");
@@ -259,6 +307,10 @@ async function main() {
     clientName: "Mr Tan",
     budgetMinCents: 4000000,
     budgetMaxCents: 6000000,
+    invoicePrefix: "ALPHA",
+    depositPctBps: 2000,
+    casetrustRegistered: true,
+    casetrustNumber: "CT-2024-ALPHA",
   });
 
   console.log("seeding Firm B...");
@@ -271,6 +323,10 @@ async function main() {
     clientName: "Mr Tan", // same name on purpose
     budgetMinCents: 5000000,
     budgetMaxCents: 8000000,
+    invoicePrefix: "BRAVO",
+    depositPctBps: 3000,
+    casetrustRegistered: false,
+    casetrustNumber: null,
   });
 
   console.log("seed complete");

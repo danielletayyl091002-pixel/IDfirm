@@ -104,6 +104,7 @@ function minimalInsert(table: string, firmId: string): string {
     sync_runs: `INSERT INTO sync_runs (firm_id, integration_id) VALUES ('${firmId}', '${newUuid}')`,
     metrics_snapshots: `INSERT INTO metrics_snapshots (firm_id, metric_key, period_type, period_start, period_end, value) VALUES ('${firmId}', 'x', 'daily', now(), now(), '{}'::jsonb)`,
     report_runs: `INSERT INTO report_runs (firm_id, definition_id) VALUES ('${firmId}', '${newUuid}')`,
+    firm_contract_templates: `INSERT INTO firm_contract_templates (firm_id, version, content_md) VALUES ('${firmId}', 'verify-${Math.random()}', 'x')`,
   };
   const stmt = rows[table];
   if (!stmt) throw new Error(`minimalInsert: no template for ${table}`);
@@ -218,7 +219,7 @@ describe("RLS isolation — FORCE + current_firm_id()", () => {
         const ids = bRows[t] ?? [];
         if (ids.length === 0) continue;
         const idList = ids.map((i) => `'${i}'`).join(",");
-        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs"].includes(t)
+        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs", "firm_contract_templates"].includes(t)
           ? "firm_id"
           : "updated_at";
         const assignment = col === "firm_id"

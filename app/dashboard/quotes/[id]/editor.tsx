@@ -30,7 +30,9 @@ export function QuoteEditor(props: {
   initialSubtotalCents: number;
   initialGstCents: number;
   initialTotalCents: number;
+  readOnly?: boolean;
 }) {
+  const readOnly = props.readOnly ?? false;
   const router = useRouter();
   const [lines, setLines] = React.useState<Line[]>(props.initialLines);
   const [pending, startTransition] = React.useTransition();
@@ -157,9 +159,11 @@ export function QuoteEditor(props: {
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button onClick={save} disabled={pending}>{pending ? "Saving…" : "Save quote"}</Button>
-      </div>
+      {!readOnly && (
+        <div className="flex justify-end">
+          <Button onClick={save} disabled={pending}>{pending ? "Saving…" : "Save quote"}</Button>
+        </div>
+      )}
     </div>
   );
 }

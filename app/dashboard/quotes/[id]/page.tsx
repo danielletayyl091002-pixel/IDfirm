@@ -1,8 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
-import { getQuoteWithLines } from "@/lib/db/queries/quotes";
+import { getQuoteWithLines, markDesignerViewed } from "@/lib/db/queries/quotes";
 import { QuoteEditor } from "./editor";
+import { QuoteStatusBar } from "./status-bar";
+import { withFirm } from "@/lib/db/client";
+import { clientPortalEvents } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 
 export default async function QuoteDetail({ params }: { params: Promise<{ id: string }> }) {
   const session = await getDevSession();
@@ -12,6 +16,15 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   if (!result) notFound();
   const { quote, lines } = result;
 
+  const events = await withFirm(session.firmId, (tx) =>
+    tx.select().from(clientPortalEvents).where(eq(clientPortalEvents.quoteId, quote.id)).orderBy(clientPortalEvents.createdAt),
+  );
+  const sinceCutoff = quote.lastDesignerViewedAt ?? quote.createdAt;
+  const unreadCount = events.filter((e) => e.createdAt > sinceCutoff).length;
+  await markDesignerViewed(session.firmId, quote.id).catch(() => {});
+
+  const frozen = quote.status !== "draft";
+
   return (
     <div className="space-y-6">
       <div className="flex items-end justify-between">
@@ -20,34 +33,61 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           <h1 className="mt-1 text-2xl font-semibold">Quote v{quote.version}</h1>
           <p className="text-sm text-muted-foreground">
             Status: {quote.status} · {quote.generatedByAgent ? "agent-drafted" : "manual"} · id {quote.id.slice(0, 8)}
+            {unreadCount > 0 && (
+              <span className="ml-3 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                {unreadCount} new {unreadCount === 1 ? "comment" : "comments"}
+              </span>
+            )}
           </p>
         </div>
-        <a
-          href={`/api/quotes/${quote.id}/pdf`}
-          className="rounded-md border px-3 py-2 text-sm hover:bg-accent"
-        >
-          Download PDF
-        </a>
+        <QuoteStatusBar
+          quoteId={quote.id}
+          status={quote.status}
+          portalToken={quote.portalToken}
+          sentAt={quote.sentAt ? quote.sentAt.toISOString() : null}
+          expiresAt={quote.portalTokenExpiresAt ? quote.portalTokenExpiresAt.toISOString() : null}
+          acceptedAt={quote.acceptedAt ? quote.acceptedAt.toISOString() : null}
+        />
       </div>
+
+      {frozen && (
+        <div className="rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Edits frozen — quote is <b>{quote.status}</b>. Phase 1 does not support versioning.
+        </div>
+      )}
+
       <QuoteEditor
         quoteId={quote.id}
         initialLines={lines.map((l) => ({
-          position: l.position,
-          category: l.category,
-          description: l.description,
-          qty: l.qty,
-          unit: l.unit,
-          unitPriceCents: l.unitPriceCents,
-          totalCents: l.totalCents,
-          sourceMaterialId: l.sourceMaterialId,
-          reasoning: l.reasoning,
-          confidenceScoreBps: l.confidenceScoreBps,
+          position: l.position, category: l.category, description: l.description,
+          qty: l.qty, unit: l.unit, unitPriceCents: l.unitPriceCents, totalCents: l.totalCents,
+          sourceMaterialId: l.sourceMaterialId, reasoning: l.reasoning, confidenceScoreBps: l.confidenceScoreBps,
         }))}
         initialMarginPctBps={quote.marginPctBps}
         initialSubtotalCents={quote.subtotalCents}
         initialGstCents={quote.gstCents}
         initialTotalCents={quote.totalCents}
+        readOnly={frozen}
       />
+
+      {events.length > 0 && (
+        <section className="rounded-lg border bg-card p-4">
+          <h2 className="mb-3 text-sm font-semibold uppercase text-muted-foreground">Activity</h2>
+          <ul className="space-y-2 text-sm">
+            {events.map((e) => (
+              <li key={e.id} className="flex items-start gap-3">
+                <span className="w-40 text-xs text-muted-foreground">{new Date(e.createdAt).toLocaleString()}</span>
+                <span>
+                  <span className="font-medium">{e.eventType}</span>
+                  {typeof (e.payload as Record<string, unknown>)?.body === "string" && (
+                    <span className="text-muted-foreground"> — {String((e.payload as Record<string, unknown>).body)}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

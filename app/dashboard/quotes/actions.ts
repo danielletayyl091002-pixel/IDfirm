@@ -10,6 +10,8 @@ import {
   hasOpenAgentDraft,
   loadQuotationContext,
   saveQuoteLines,
+  markQuoteAsSent,
+  markDesignerViewed,
 } from "@/lib/db/queries/quotes";
 import { withFirm } from "@/lib/db/client";
 import { projects, leads, clients, agentRuns } from "@/lib/db/schema";
@@ -117,4 +119,19 @@ export async function saveQuoteLinesAction(quoteId: string, lines: unknown, marg
   const res = await saveQuoteLines(s.firmId, quoteId, lines, marginPctBps);
   revalidatePath(`/dashboard/quotes/${quoteId}`);
   return res;
+}
+
+export async function markQuoteAsSentAction(quoteId: string) {
+  const s = await session();
+  z.string().uuid().parse(quoteId);
+  const res = await markQuoteAsSent(s.firmId, quoteId, 30);
+  revalidatePath(`/dashboard/quotes/${quoteId}`);
+  revalidatePath(`/dashboard/quotes`);
+  return res;
+}
+
+export async function markDesignerViewedAction(quoteId: string) {
+  const s = await session();
+  z.string().uuid().parse(quoteId);
+  await markDesignerViewed(s.firmId, quoteId);
 }

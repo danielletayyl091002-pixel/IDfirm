@@ -122,6 +122,10 @@ export async function insertAgentDraft(firmId: string, projectId: string, agentR
 export async function saveQuoteLines(firmId: string, quoteId: string, clientLines: unknown, clientMarginBps: number): Promise<{ ok: true } | { ok: false; error: string; serverMarginBps?: number }> {
   const lines = QuoteLineUpdateSchema.parse(clientLines);
   return withFirm(firmId, async (tx) => {
+    // Freeze: draft-only editable.
+    const [current] = await tx.select({ status: quotes.status }).from(quotes).where(eq(quotes.id, quoteId));
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.status !== "draft") return { ok: false, error: `status_frozen:${current.status}` };
     // Resolve cost basis for each line from material library.
     const matIds = lines.map((l) => l.sourceMaterialId).filter((x): x is string => !!x);
     const mats = matIds.length > 0
@@ -167,6 +171,28 @@ export async function saveQuoteLines(firmId: string, quoteId: string, clientLine
     }).where(eq(quotes.id, quoteId));
 
     return { ok: true as const };
+  });
+}
+
+export async function markQuoteAsSent(firmId: string, quoteId: string, ttlDays = 30): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; error: string }> {
+  return withFirm(firmId, async (tx) => {
+    const [current] = await tx.select().from(quotes).where(eq(quotes.id, quoteId));
+    if (!current) return { ok: false, error: "not_found" };
+    if (current.status !== "draft") return { ok: false, error: `status_frozen:${current.status}` };
+    const { randomBytes } = await import("node:crypto");
+    const token = randomBytes(32).toString("base64url");
+    const sentAt = new Date();
+    const expiresAt = new Date(sentAt.getTime() + ttlDays * 24 * 60 * 60 * 1000);
+    await tx.update(quotes).set({
+      status: "sent", portalToken: token, portalTokenExpiresAt: expiresAt, sentAt, updatedAt: new Date(),
+    }).where(eq(quotes.id, quoteId));
+    return { ok: true as const, token, expiresAt };
+  });
+}
+
+export async function markDesignerViewed(firmId: string, quoteId: string) {
+  return withFirm(firmId, async (tx) => {
+    await tx.update(quotes).set({ lastDesignerViewedAt: new Date() }).where(eq(quotes.id, quoteId));
   });
 }
 

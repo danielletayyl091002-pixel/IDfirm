@@ -30,7 +30,7 @@ export const propertyType = pgEnum("property_type", ["hdb", "condo", "landed", "
 export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "won", "lost"]);
 export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
-export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "viewed", "accepted", "rejected"]);
+export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "viewed", "accepted", "rejected", "expired"]);
 export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
 export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final"]);
 export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
@@ -44,7 +44,10 @@ export const firms = pgTable("firms", {
   slug: text("slug").notNull().unique(),
   uen: text("uen"),
   casetrustNumber: text("casetrust_number"),
+  casetrustRegistered: boolean("casetrust_registered").notNull().default(false),
   gstRegistered: boolean("gst_registered").notNull().default(true),
+  invoiceNumberPrefix: text("invoice_number_prefix").notNull().default("FIRM"),
+  defaultDepositPctBps: integer("default_deposit_pct_bps").notNull().default(2000),
   ...timestamps,
 });
 
@@ -161,6 +164,8 @@ export const quotes = pgTable(
     agentRunId: uuid("agent_run_id"),
     pdfUrl: text("pdf_url"),
     portalToken: text("portal_token").unique(),
+    portalTokenExpiresAt: timestamp("portal_token_expires_at", { withTimezone: true }),
+    lastDesignerViewedAt: timestamp("last_designer_viewed_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     ...timestamps,
@@ -198,8 +203,11 @@ export const contracts = pgTable(
     quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
     status: contractStatus("status").notNull().default("draft"),
     signedAt: timestamp("signed_at", { withTimezone: true }),
+    signedByName: text("signed_by_name"),
     pdfUrl: text("pdf_url"),
     termsVersion: text("terms_version").notNull().default("v1"),
+    templateVersion: text("template_version").notNull().default("v1"),
+    agentRunId: uuid("agent_run_id"),
     ...timestamps,
   },
   (t) => [index("contracts_firm_id_idx").on(t.firmId)]
@@ -216,6 +224,9 @@ export const invoices = pgTable(
     gstCents: moneyCents("gst_cents").notNull(),
     totalCents: moneyCents("total_cents").notNull(),
     status: invoiceStatus("status").notNull().default("draft"),
+    invoiceNumber: text("invoice_number"),
+    paymentMethod: text("payment_method"),
+    paymentReference: text("payment_reference"),
     dueDate: timestamp("due_date", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
@@ -567,6 +578,29 @@ export const reportRuns = pgTable(
   (t) => [index("report_runs_firm_id_idx").on(t.firmId)]
 );
 
+export const invoiceNumberSequences = pgTable(
+  "invoice_number_sequences",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    year: integer("year").notNull(),
+    nextNumber: integer("next_number").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [index("invoice_number_sequences_firm_idx").on(t.firmId)]
+);
+
+export const firmContractTemplates = pgTable(
+  "firm_contract_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    version: text("version").notNull(),
+    contentMd: text("content_md").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("firm_contract_templates_firm_idx").on(t.firmId)]
+);
+
 /**
  * Every firm-scoped table with a uniform RLS policy (firm_id = current_firm_id()).
  * Consumed by audit:phase1 and tests/rls/isolation.test.ts. Tables with
@@ -604,7 +638,11 @@ export const FIRM_SCOPED_TABLES = [
   "sync_runs",
   "metrics_snapshots",
   "report_runs",
+  "firm_contract_templates",
 ] as const;
+
+/** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
+export const NON_ID_FIRM_SCOPED_TABLES = ["invoice_number_sequences"] as const;
 
 /** Tables with bespoke RLS policies — tested separately. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;
