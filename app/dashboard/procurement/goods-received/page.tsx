@@ -10,7 +10,7 @@ export default async function GrnsPage() {
   const rows = await listGrns(s.firmId);
   return (
     <div>
-      <h1 className="mb-4 text-2xl font-semibold">Goods received</h1>
+      <div className="mb-4 flex items-end justify-between"><h1 className="text-2xl font-semibold">Goods received</h1><Link href="/dashboard/procurement/goods-received/new" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">New GRN</Link></div>
       <div className="rounded-md border">
         <Table>
           <TableHeader><TableRow><TableHead>GRN</TableHead><TableHead>PO</TableHead><TableHead>Received</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>

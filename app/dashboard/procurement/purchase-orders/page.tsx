@@ -14,8 +14,8 @@ export default async function POsPage() {
       <div className="mb-4 flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Purchase orders</h1>
-          <p className="text-sm text-muted-foreground">PO creation flows live in the verify script / API — UI form in the next slice.</p>
         </div>
+        <Link href="/dashboard/procurement/purchase-orders/new" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">New PO</Link>
       </div>
       <div className="rounded-md border">
         <Table>
@@ -33,7 +33,7 @@ export default async function POsPage() {
             {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">No POs yet.</TableCell></TableRow>}
             {rows.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-mono text-xs">{r.poNumber ?? r.id.slice(0, 8)}</TableCell>
+                <TableCell className="font-mono text-xs"><Link href={`/dashboard/procurement/purchase-orders/${r.id}`} className="underline">{r.poNumber ?? r.id.slice(0, 8)}</Link></TableCell>
                 <TableCell>{r.vendorName ?? "—"}</TableCell>
                 <TableCell>{r.status}</TableCell>
                 <TableCell className="text-right font-mono">{centsToSgd(r.totalCents)}</TableCell>

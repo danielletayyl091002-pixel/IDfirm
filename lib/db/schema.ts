@@ -485,8 +485,19 @@ export const documents = pgTable(
     originalFilename: text("original_filename"),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
     classifierResult: jsonb("classifier_result").notNull().default({}),
+    extractedData: jsonb("extracted_data").notNull().default({}),
+    extractedDataSource: text("extracted_data_source").notNull().default("manual"),
     routingStatus: docRoutingStatus("routing_status").notNull().default("pending"),
     routedTo: jsonb("routed_to").notNull().default([]),
+    // Exactly one associated_* is permitted at a time, enforced in SQL
+    // via num_nonnulls() CHECK in migration 0009.
+    associatedProjectId: uuid("associated_project_id"),
+    associatedVendorId: uuid("associated_vendor_id"),
+    associatedClientId: uuid("associated_client_id"),
+    associatedQuoteId: uuid("associated_quote_id"),
+    associatedSupplierInvoiceId: uuid("associated_supplier_invoice_id"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedByUserId: uuid("deleted_by_user_id"),
     ...timestamps,
   },
   (t) => [index("documents_firm_id_idx").on(t.firmId)]

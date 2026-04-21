@@ -1,0 +1,68 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getDevSession } from "@/lib/auth/dev-login";
+import { listDocuments } from "@/lib/db/queries/documents";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+
+export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ showDeleted?: string }> }) {
+  const s = await getDevSession();
+  if (!s) redirect("/login");
+  const sp = await searchParams;
+  const rows = await listDocuments(s.firmId, { includeDeleted: sp.showDeleted === "1" });
+  return (
+    <div className="space-y-4">
+      <div className="flex items-end justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">Documents</h1>
+          <p className="text-sm text-muted-foreground">{s.firmName}</p>
+        </div>
+        <div className="flex gap-2">
+          <Link href={sp.showDeleted === "1" ? "/dashboard/documents" : "/dashboard/documents?showDeleted=1"}
+                className="rounded-md border px-3 py-2 text-sm hover:bg-accent">
+            {sp.showDeleted === "1" ? "Hide deleted" : "Show deleted"}
+          </Link>
+          <Link href="/dashboard/documents/upload"><Button>Upload document</Button></Link>
+        </div>
+      </div>
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Received</TableHead>
+              <TableHead>Filename</TableHead>
+              <TableHead>Channel</TableHead>
+              <TableHead>Doc type</TableHead>
+              <TableHead>Routing</TableHead>
+              <TableHead>Association</TableHead>
+              <TableHead className="w-24 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No documents.</TableCell></TableRow>}
+            {rows.map((r) => {
+              const docType = (r.classifierResult as Record<string, unknown>)?.doc_type ?? "—";
+              const assoc = r.associatedProjectId ? "project"
+                : r.associatedVendorId ? "vendor"
+                : r.associatedClientId ? "client"
+                : r.associatedQuoteId ? "quote"
+                : r.associatedSupplierInvoiceId ? "supplier_invoice"
+                : "—";
+              return (
+                <TableRow key={r.id} className={r.deletedAt ? "opacity-50" : undefined}>
+                  <TableCell className="text-xs text-muted-foreground">{new Date(r.receivedAt).toLocaleString()}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.originalFilename ?? "—"}</TableCell>
+                  <TableCell>{r.sourceChannel}</TableCell>
+                  <TableCell>{String(docType)}</TableCell>
+                  <TableCell>{r.routingStatus}{r.deletedAt ? " (deleted)" : ""}</TableCell>
+                  <TableCell className="text-xs">{assoc}</TableCell>
+                  <TableCell className="text-right"><Link href={`/dashboard/documents/${r.id}`} className="underline text-sm">Open</Link></TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
