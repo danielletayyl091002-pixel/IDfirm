@@ -1,0 +1,73 @@
+import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
+import { getDevSession } from "@/lib/auth/dev-login";
+import { getLead, listFirmUsers } from "@/lib/db/queries/leads";
+import { LeadActions } from "./lead-actions";
+
+export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await getDevSession();
+  if (!session) redirect("/login");
+  const { id } = await params;
+
+  const [lead, firmUsers] = await Promise.all([
+    getLead(session.firmId, id),
+    listFirmUsers(session.firmId),
+  ]);
+  if (!lead) notFound();
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-end justify-between">
+        <div>
+          <Link href="/dashboard/leads" className="text-xs text-muted-foreground hover:underline">← All leads</Link>
+          <h1 className="mt-1 text-2xl font-semibold">{lead.name}</h1>
+          <p className="text-sm text-muted-foreground">{lead.email} · {lead.phone}</p>
+        </div>
+        <LeadActions leadId={lead.id} currentStatus={lead.status} currentAssignee={lead.assignedTo} users={firmUsers} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <Card title="Property"><dl className="text-sm">
+          <Row label="Type">{lead.propertyType ?? "—"}</Row>
+          <Row label="Budget">{lead.budgetBand ?? "—"}</Row>
+          <Row label="Timeline">{lead.timeline ?? "—"}</Row>
+          <Row label="Address">{(lead.rawInput.propertyAddress as string) ?? "—"}</Row>
+        </dl></Card>
+        <Card title="Status"><dl className="text-sm">
+          <Row label="Status">{lead.status}</Row>
+          <Row label="Assigned to">{lead.assignedToName ?? "unassigned"}</Row>
+          <Row label="Referral">{(lead.rawInput.referralSource as string) || "—"}</Row>
+          <Row label="PDPA consent">{lead.pdpaConsentAt ? new Date(lead.pdpaConsentAt).toLocaleString() : "—"}</Row>
+        </dl></Card>
+      </div>
+
+      <Card title="Scope">
+        <p className="whitespace-pre-wrap text-sm">{(lead.rawInput.scopeDescription as string) ?? "—"}</p>
+      </Card>
+
+      <Card title="Full raw input">
+        <pre className="overflow-auto rounded bg-muted p-3 text-xs">
+          {JSON.stringify(lead.rawInput, null, 2)}
+        </pre>
+      </Card>
+    </div>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border bg-card p-4 shadow-sm">
+      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between py-1">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-right">{children}</dd>
+    </div>
+  );
+}

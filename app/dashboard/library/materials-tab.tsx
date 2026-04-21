@@ -1,0 +1,217 @@
+"use client";
+
+import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MaterialDialog } from "./material-dialog";
+import { CsvImportDialog } from "./csv-import-dialog";
+import { deleteMaterialAction, importMaterialsCsvAction } from "./actions";
+import type { MaterialRow } from "@/lib/validation/material";
+import { MATERIAL_CATEGORIES } from "@/lib/validation/material";
+import { centsToSgd } from "@/lib/utils";
+import { toast } from "@/components/ui/sonner";
+import { Trash2, Pencil, Plus, Upload, Download } from "lucide-react";
+
+type OptimisticAction =
+  | { type: "create"; row: MaterialRow }
+  | { type: "update"; row: MaterialRow }
+  | { type: "delete"; id: string };
+
+function applyOptimistic(rows: MaterialRow[], action: OptimisticAction): MaterialRow[] {
+  if (action.type === "create") return [action.row, ...rows];
+  if (action.type === "update") return rows.map((r) => (r.id === action.row.id ? action.row : r));
+  return rows.filter((r) => r.id !== action.id);
+}
+
+export function MaterialsTab(props: {
+  initialRows: MaterialRow[];
+  nextCursor: string | null;
+  initialSearch: string;
+  initialCategory: string;
+}) {
+  const router = useRouter();
+  const sp = useSearchParams();
+  const [rows, updateOptimistic] = React.useOptimistic(props.initialRows, applyOptimistic);
+  const [pending, startTransition] = React.useTransition();
+  const [editing, setEditing] = React.useState<MaterialRow | null>(null);
+  const [creating, setCreating] = React.useState(false);
+  const [importing, setImporting] = React.useState(false);
+  const [search, setSearch] = React.useState(props.initialSearch);
+
+  function applyFilters(next: { q?: string; category?: string }) {
+    const params = new URLSearchParams(sp);
+    params.set("tab", "materials");
+    params.delete("cursor");
+    if (next.q !== undefined) next.q ? params.set("q", next.q) : params.delete("q");
+    if (next.category !== undefined) next.category ? params.set("category", next.category) : params.delete("category");
+    router.push(`/dashboard/library?${params.toString()}`);
+  }
+
+  function handleDelete(id: string) {
+    if (!confirm("Delete this material?")) return;
+    startTransition(async () => {
+      updateOptimistic({ type: "delete", id });
+      const res = await deleteMaterialAction(id);
+      if (!res.ok) {
+        toast.error("Delete failed", { description: "RLS denied or row missing. UI reverted." });
+      } else {
+        toast.success("Material deleted");
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyFilters({ q: search });
+          }}
+          className="flex items-center gap-2"
+        >
+          <Input
+            placeholder="Search SKU or description…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-72"
+          />
+          <Button type="submit" variant="secondary" size="sm">Search</Button>
+        </form>
+        <Select
+          value={props.initialCategory || "all"}
+          onValueChange={(v) => applyFilters({ category: v === "all" ? "" : v })}
+        >
+          <SelectTrigger className="w-48"><SelectValue placeholder="All categories" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {MATERIAL_CATEGORIES.map((c) => (
+              <SelectItem key={c} value={c}>{c}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
+            <Upload className="mr-1 h-4 w-4" /> Import CSV
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <a href="/api/library/export?kind=materials"><Download className="mr-1 h-4 w-4" /> Export CSV</a>
+          </Button>
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus className="mr-1 h-4 w-4" /> Add material
+          </Button>
+        </div>
+      </div>
+
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Category</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead>Unit</TableHead>
+              <TableHead className="text-right">Unit cost (SGD)</TableHead>
+              <TableHead className="text-right">Markup %</TableHead>
+              <TableHead>Vendor</TableHead>
+              <TableHead>HDB</TableHead>
+              <TableHead className="w-24 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={9} className="py-10 text-center text-sm text-muted-foreground">
+                  No materials — click <span className="font-medium">Add material</span> or import a CSV.
+                </TableCell>
+              </TableRow>
+            )}
+            {rows.map((r) => (
+              <TableRow key={r.id} className={pending ? "opacity-60" : undefined}>
+                <TableCell>{r.category}</TableCell>
+                <TableCell className="font-mono text-xs">{r.sku ?? "—"}</TableCell>
+                <TableCell className="max-w-sm truncate">{r.description}</TableCell>
+                <TableCell>{r.unit}</TableCell>
+                <TableCell className="text-right">{centsToSgd(r.unitCostCents)}</TableCell>
+                <TableCell className="text-right">{(r.markupPctBps / 100).toFixed(2)}</TableCell>
+                <TableCell className="max-w-[160px] truncate">{r.vendor ?? "—"}</TableCell>
+                <TableCell>{r.hdbApproved ? "✓" : "—"}</TableCell>
+                <TableCell className="text-right">
+                  <Button size="icon" variant="ghost" onClick={() => setEditing(r)}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" onClick={() => handleDelete(r.id)}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-muted-foreground">{rows.length} rows</span>
+        {props.nextCursor && (
+          <Link
+            href={(() => {
+              const p = new URLSearchParams(sp);
+              p.set("tab", "materials");
+              p.set("cursor", props.nextCursor!);
+              return `/dashboard/library?${p.toString()}`;
+            })()}
+          >
+            <Button variant="outline" size="sm">Next page →</Button>
+          </Link>
+        )}
+      </div>
+
+      {creating && (
+        <MaterialDialog
+          mode="create"
+          onClose={(saved) => {
+            setCreating(false);
+            if (saved) {
+              toast.success("Material created");
+              startTransition(() => {
+                updateOptimistic({ type: "create", row: saved });
+                router.refresh();
+              });
+            }
+          }}
+        />
+      )}
+      {editing && (
+        <MaterialDialog
+          mode="edit"
+          row={editing}
+          onClose={(saved) => {
+            setEditing(null);
+            if (saved) {
+              toast.success("Material updated");
+              startTransition(() => {
+                updateOptimistic({ type: "update", row: saved });
+                router.refresh();
+              });
+            }
+          }}
+        />
+      )}
+      {importing && (
+        <CsvImportDialog
+          kind="materials"
+          importAction={importMaterialsCsvAction}
+          onClose={() => {
+            setImporting(false);
+            router.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}

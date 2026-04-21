@@ -1,0 +1,610 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  timestamp,
+  boolean,
+  integer,
+  jsonb,
+  pgEnum,
+  index,
+  vector,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+/**
+ * moneyCents — the ONLY sanctioned way to declare a money column.
+ * Storage: int4 SGD cents. Max ~$21M SGD per row; fits JS Number safely.
+ * The audit:phase1 lint rejects numeric/decimal/real/double precision/float
+ * in this file, so all money MUST go through this helper.
+ */
+export const moneyCents = (name: string) => integer(name);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+export const userRole = pgEnum("user_role", ["owner", "designer", "admin"]);
+export const propertyType = pgEnum("property_type", ["hdb", "condo", "landed", "commercial"]);
+export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "won", "lost"]);
+export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
+export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
+export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "viewed", "accepted", "rejected"]);
+export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
+export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final"]);
+export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
+export const laborUnit = pgEnum("labor_unit", ["per_sqft", "per_day", "lump_sum"]);
+export const memorySourceType = pgEnum("memory_source_type", ["quote", "contract", "project_note"]);
+export const portalEventType = pgEnum("portal_event_type", ["viewed", "commented", "accepted", "rejected"]);
+
+export const firms = pgTable("firms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  uen: text("uen"),
+  casetrustNumber: text("casetrust_number"),
+  gstRegistered: boolean("gst_registered").notNull().default(true),
+  ...timestamps,
+});
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    role: userRole("role").notNull().default("designer"),
+    ...timestamps,
+  },
+  (t) => [index("users_firm_id_idx").on(t.firmId)]
+);
+
+export const clients = pgTable(
+  "clients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    address: text("address"),
+    pdpaConsentAt: timestamp("pdpa_consent_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("clients_firm_id_idx").on(t.firmId)]
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    source: leadSource("source").notNull().default("web"),
+    rawInput: jsonb("raw_input").notNull(),
+    propertyType: propertyType("property_type"),
+    scopeSummary: text("scope_summary"),
+    budgetBandMinCents: moneyCents("budget_band_min_cents"),
+    budgetBandMaxCents: moneyCents("budget_band_max_cents"),
+    timeline: text("timeline"),
+    status: leadStatus("status").notNull().default("new"),
+    qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
+    assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    pdpaConsentAt: timestamp("pdpa_consent_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("leads_firm_id_idx").on(t.firmId)]
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    propertyAddress: text("property_address"),
+    status: projectStatus("status").notNull().default("active"),
+    ...timestamps,
+  },
+  (t) => [index("projects_firm_id_idx").on(t.firmId)]
+);
+
+export const materialItems = pgTable(
+  "material_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    category: text("category").notNull(),
+    sku: text("sku"),
+    description: text("description").notNull(),
+    unit: text("unit").notNull(),
+    unitCostCents: moneyCents("unit_cost_cents").notNull(),
+    markupPctBps: integer("markup_pct_bps").notNull().default(3000),
+    vendor: text("vendor"),
+    leadTimeDays: integer("lead_time_days"),
+    hdbApproved: boolean("hdb_approved").notNull().default(false),
+    tags: text("tags").array().notNull().default(sql`ARRAY[]::text[]`),
+    ...timestamps,
+  },
+  (t) => [index("material_items_firm_id_idx").on(t.firmId)]
+);
+
+export const laborRates = pgTable(
+  "labor_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    trade: text("trade").notNull(),
+    rateCents: moneyCents("rate_cents").notNull(),
+    unit: laborUnit("unit").notNull(),
+    ...timestamps,
+  },
+  (t) => [index("labor_rates_firm_id_idx").on(t.firmId)]
+);
+
+export const quotes = pgTable(
+  "quotes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+    status: quoteStatus("status").notNull().default("draft"),
+    subtotalCents: moneyCents("subtotal_cents").notNull().default(0),
+    gstCents: moneyCents("gst_cents").notNull().default(0),
+    totalCents: moneyCents("total_cents").notNull().default(0),
+    marginPctBps: integer("margin_pct_bps").notNull().default(0),
+    generatedByAgent: boolean("generated_by_agent").notNull().default(false),
+    agentRunId: uuid("agent_run_id"),
+    pdfUrl: text("pdf_url"),
+    portalToken: text("portal_token").unique(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("quotes_firm_id_idx").on(t.firmId), index("quotes_project_id_idx").on(t.projectId)]
+);
+
+export const quoteLineItems = pgTable(
+  "quote_line_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    category: text("category").notNull(),
+    description: text("description").notNull(),
+    qty: integer("qty").notNull(),
+    unit: text("unit").notNull(),
+    unitPriceCents: moneyCents("unit_price_cents").notNull(),
+    totalCents: moneyCents("total_cents").notNull(),
+    isVariation: boolean("is_variation").notNull().default(false),
+    sourceMaterialId: uuid("source_material_id").references(() => materialItems.id, { onDelete: "set null" }),
+    reasoning: text("reasoning"),
+    confidenceScoreBps: integer("confidence_score_bps"),
+    ...timestamps,
+  },
+  (t) => [index("quote_line_items_quote_id_idx").on(t.quoteId)]
+);
+
+export const contracts = pgTable(
+  "contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+    status: contractStatus("status").notNull().default("draft"),
+    signedAt: timestamp("signed_at", { withTimezone: true }),
+    pdfUrl: text("pdf_url"),
+    termsVersion: text("terms_version").notNull().default("v1"),
+    ...timestamps,
+  },
+  (t) => [index("contracts_firm_id_idx").on(t.firmId)]
+);
+
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    type: invoiceType("type").notNull(),
+    amountCents: moneyCents("amount_cents").notNull(),
+    gstCents: moneyCents("gst_cents").notNull(),
+    totalCents: moneyCents("total_cents").notNull(),
+    status: invoiceStatus("status").notNull().default("draft"),
+    dueDate: timestamp("due_date", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("invoices_firm_id_idx").on(t.firmId)]
+);
+
+export const clientPortalEvents = pgTable(
+  "client_portal_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+    eventType: portalEventType("event_type").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("client_portal_events_quote_id_idx").on(t.quoteId)]
+);
+
+export const memoryChunks = pgTable(
+  "memory_chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    sourceType: memorySourceType("source_type").notNull(),
+    sourceId: uuid("source_id").notNull(),
+    content: text("content").notNull(),
+    embedding: vector("embedding", { dimensions: 1536 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("memory_chunks_firm_id_idx").on(t.firmId)]
+);
+
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    agentName: text("agent_name").notNull(),
+    input: jsonb("input").notNull(),
+    output: jsonb("output"),
+    tokensUsed: integer("tokens_used"),
+    costUsdMicros: integer("cost_usd_micros"),
+    durationMs: integer("duration_ms"),
+    confidenceScoreBps: integer("confidence_score_bps"),
+    needsHumanReview: boolean("needs_human_review").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_runs_firm_id_idx").on(t.firmId)]
+);
+
+// =========================================================================
+// Phase 2+ scaffolding. No application code reads or writes these tables in
+// Phase 1 — declared here so RLS + migrations lock the foundation.
+// =========================================================================
+
+export const poStatus = pgEnum("po_status", ["draft", "sent", "acknowledged", "partial", "fulfilled", "cancelled"]);
+export const grnCondition = pgEnum("grn_condition", ["ok", "damaged", "short", "over"]);
+export const supplierInvoiceStatus = pgEnum("supplier_invoice_status", [
+  "received", "matching", "matched", "discrepancy", "approved", "paid",
+]);
+export const paymentRunStatus = pgEnum("payment_run_status", [
+  "draft", "scheduled", "processing", "completed", "failed", "cancelled",
+]);
+export const paymentRunItemStatus = pgEnum("payment_run_item_status", ["pending", "paid", "failed", "skipped"]);
+export const docSourceChannel = pgEnum("doc_source_channel", ["email", "whatsapp", "upload", "drive", "api"]);
+export const docRoutingStatus = pgEnum("doc_routing_status", ["pending", "routed", "failed", "manual"]);
+export const ingestionChannelType = pgEnum("ingestion_channel_type", ["email", "whatsapp", "drive", "api"]);
+export const integrationProvider = pgEnum("integration_provider", [
+  "xero", "hubspot", "shopify", "plaid", "stripe", "hitpay", "other",
+]);
+export const integrationStatus = pgEnum("integration_status", ["connected", "disconnected", "error", "pending"]);
+export const syncRunStatus = pgEnum("sync_run_status", ["running", "completed", "failed"]);
+export const metricPeriodType = pgEnum("metric_period_type", ["daily", "weekly", "monthly", "quarterly", "yearly"]);
+
+export const vendors = pgTable(
+  "vendors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    uen: text("uen"),
+    gstRegistered: boolean("gst_registered").notNull().default(false),
+    paymentTermsDays: integer("payment_terms_days").notNull().default(30),
+    bankAccount: text("bank_account"), // bytea in SQL; surfaced as base64 at the app boundary (Phase 2)
+    contactEmail: text("contact_email"),
+    xeroContactId: text("xero_contact_id"),
+    ...timestamps,
+  },
+  (t) => [index("vendors_firm_id_idx").on(t.firmId)]
+);
+
+export const purchaseOrders = pgTable(
+  "purchase_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "restrict" }),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    status: poStatus("status").notNull().default("draft"),
+    totalCents: moneyCents("total_cents").notNull().default(0),
+    gstCents: moneyCents("gst_cents").notNull().default(0),
+    currency: text("currency").notNull().default("SGD"),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    expectedDeliveryAt: timestamp("expected_delivery_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("purchase_orders_firm_id_idx").on(t.firmId)]
+);
+
+export const poLineItems = pgTable(
+  "po_line_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    poId: uuid("po_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    qty: integer("qty").notNull(),
+    unit: text("unit").notNull(),
+    unitPriceCents: moneyCents("unit_price_cents").notNull(),
+    totalCents: moneyCents("total_cents").notNull(),
+    matchedInvoiceLineId: uuid("matched_invoice_line_id"),
+    ...timestamps,
+  },
+  (t) => [index("po_line_items_po_id_idx").on(t.poId)]
+);
+
+export const goodsReceivedNotes = pgTable(
+  "goods_received_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    poId: uuid("po_id").notNull().references(() => purchaseOrders.id, { onDelete: "restrict" }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    receivedByUserId: uuid("received_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    conditionNotes: text("condition_notes"),
+    ...timestamps,
+  },
+  (t) => [index("goods_received_notes_firm_id_idx").on(t.firmId)]
+);
+
+export const grnLineItems = pgTable(
+  "grn_line_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    grnId: uuid("grn_id").notNull().references(() => goodsReceivedNotes.id, { onDelete: "cascade" }),
+    poLineId: uuid("po_line_id").notNull().references(() => poLineItems.id, { onDelete: "restrict" }),
+    qtyReceived: integer("qty_received").notNull(),
+    condition: grnCondition("condition").notNull().default("ok"),
+    ...timestamps,
+  },
+  (t) => [index("grn_line_items_grn_id_idx").on(t.grnId)]
+);
+
+export const supplierInvoices = pgTable(
+  "supplier_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
+    poId: uuid("po_id").references(() => purchaseOrders.id, { onDelete: "set null" }),
+    status: supplierInvoiceStatus("status").notNull().default("received"),
+    invoiceNumber: text("invoice_number").notNull(),
+    invoiceDate: timestamp("invoice_date", { mode: "date" }).notNull(),
+    dueDate: timestamp("due_date", { mode: "date" }),
+    totalCents: moneyCents("total_cents").notNull(),
+    gstCents: moneyCents("gst_cents").notNull().default(0),
+    currency: text("currency").notNull().default("SGD"),
+    sourceDocumentId: uuid("source_document_id"),
+    extractedData: jsonb("extracted_data").notNull().default({}),
+    matchConfidence: integer("match_confidence"),
+    discrepancyReason: text("discrepancy_reason"),
+    xeroInvoiceId: text("xero_invoice_id"),
+    ...timestamps,
+  },
+  (t) => [index("supplier_invoices_firm_id_idx").on(t.firmId)]
+);
+
+export const supplierInvoiceLineItems = pgTable(
+  "supplier_invoice_line_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    supplierInvoiceId: uuid("supplier_invoice_id")
+      .notNull().references(() => supplierInvoices.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    qty: integer("qty").notNull(),
+    unit: text("unit").notNull(),
+    unitPriceCents: moneyCents("unit_price_cents").notNull(),
+    totalCents: moneyCents("total_cents").notNull(),
+    matchedPoLineId: uuid("matched_po_line_id").references(() => poLineItems.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("supplier_invoice_line_items_si_id_idx").on(t.supplierInvoiceId)]
+);
+
+export const paymentRuns = pgTable(
+  "payment_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+    status: paymentRunStatus("status").notNull().default("draft"),
+    totalCents: moneyCents("total_cents").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("payment_runs_firm_id_idx").on(t.firmId)]
+);
+
+export const paymentRunItems = pgTable(
+  "payment_run_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    paymentRunId: uuid("payment_run_id").notNull().references(() => paymentRuns.id, { onDelete: "cascade" }),
+    supplierInvoiceId: uuid("supplier_invoice_id")
+      .notNull().references(() => supplierInvoices.id, { onDelete: "restrict" }),
+    amountCents: moneyCents("amount_cents").notNull(),
+    status: paymentRunItemStatus("status").notNull().default("pending"),
+    ...timestamps,
+  },
+  (t) => [index("payment_run_items_pr_id_idx").on(t.paymentRunId)]
+);
+
+export const ingestionSources = pgTable(
+  "ingestion_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    channelType: ingestionChannelType("channel_type").notNull(),
+    config: jsonb("config").notNull().default({}),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index("ingestion_sources_firm_id_idx").on(t.firmId)]
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    sourceChannel: docSourceChannel("source_channel").notNull(),
+    ingestionSourceId: uuid("ingestion_source_id")
+      .references(() => ingestionSources.id, { onDelete: "set null" }),
+    storagePath: text("storage_path").notNull(),
+    mimeType: text("mime_type"),
+    sizeBytes: integer("size_bytes"),
+    sha256: text("sha256"),
+    originalFilename: text("original_filename"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    classifierResult: jsonb("classifier_result").notNull().default({}),
+    routingStatus: docRoutingStatus("routing_status").notNull().default("pending"),
+    routedTo: jsonb("routed_to").notNull().default([]),
+    ...timestamps,
+  },
+  (t) => [index("documents_firm_id_idx").on(t.firmId)]
+);
+
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    subjectType: text("subject_type"),
+    subjectId: uuid("subject_id"),
+    payload: jsonb("payload").notNull().default({}),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("events_firm_id_occurred_idx").on(t.firmId, t.occurredAt)]
+);
+
+export const integrations = pgTable(
+  "integrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    provider: integrationProvider("provider").notNull(),
+    status: integrationStatus("status").notNull().default("pending"),
+    credentials: jsonb("credentials").notNull().default({}),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    syncCursor: text("sync_cursor"),
+    ...timestamps,
+  },
+  (t) => [index("integrations_firm_id_idx").on(t.firmId)]
+);
+
+export const syncRuns = pgTable(
+  "sync_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    integrationId: uuid("integration_id").notNull().references(() => integrations.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    status: syncRunStatus("status").notNull().default("running"),
+    recordsSynced: integer("records_synced").notNull().default(0),
+    error: text("error"),
+  },
+  (t) => [index("sync_runs_integration_id_idx").on(t.integrationId)]
+);
+
+export const metricsSnapshots = pgTable(
+  "metrics_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    metricKey: text("metric_key").notNull(),
+    periodType: metricPeriodType("period_type").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+    value: jsonb("value").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("metrics_snapshots_firm_metric_idx").on(t.firmId, t.metricKey)]
+);
+
+/**
+ * report_definitions.firmId is NULLABLE — global templates live with firm_id=NULL.
+ * Its RLS policy is bespoke (not loop-generated). See 0001_future_workflows.sql.
+ */
+export const reportDefinitions = pgTable(
+  "report_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    spec: jsonb("spec").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("report_definitions_firm_id_idx").on(t.firmId)]
+);
+
+export const reportRuns = pgTable(
+  "report_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    definitionId: uuid("definition_id").notNull().references(() => reportDefinitions.id, { onDelete: "cascade" }),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+    outputUrl: text("output_url"),
+    deliveredTo: jsonb("delivered_to").notNull().default([]),
+  },
+  (t) => [index("report_runs_firm_id_idx").on(t.firmId)]
+);
+
+/**
+ * Every firm-scoped table with a uniform RLS policy (firm_id = current_firm_id()).
+ * Consumed by audit:phase1 and tests/rls/isolation.test.ts. Tables with
+ * bespoke policies (report_definitions' nullable firm_id) are NOT in this list.
+ */
+export const FIRM_SCOPED_TABLES = [
+  // Phase 1
+  "users",
+  "clients",
+  "leads",
+  "projects",
+  "material_items",
+  "labor_rates",
+  "quotes",
+  "quote_line_items",
+  "contracts",
+  "invoices",
+  "client_portal_events",
+  "memory_chunks",
+  "agent_runs",
+  // Phase 2+ scaffolding
+  "vendors",
+  "purchase_orders",
+  "po_line_items",
+  "goods_received_notes",
+  "grn_line_items",
+  "supplier_invoices",
+  "supplier_invoice_line_items",
+  "payment_runs",
+  "payment_run_items",
+  "ingestion_sources",
+  "documents",
+  "events",
+  "integrations",
+  "sync_runs",
+  "metrics_snapshots",
+  "report_runs",
+] as const;
+
+/** Tables with bespoke RLS policies — tested separately. */
+export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

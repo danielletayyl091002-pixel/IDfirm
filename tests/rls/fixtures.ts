@@ -1,0 +1,38 @@
+export const FIRM_A = "11111111-1111-1111-1111-111111111111";
+export const FIRM_B = "22222222-2222-2222-2222-222222222222";
+
+/** Every firm-scoped table with uniform RLS. Keep in sync with lib/db/schema.ts. */
+export const FIRM_SCOPED_TABLES = [
+  "users",
+  "clients",
+  "leads",
+  "projects",
+  "material_items",
+  "labor_rates",
+  "quotes",
+  "quote_line_items",
+  "contracts",
+  "invoices",
+  "client_portal_events",
+  "memory_chunks",
+  "agent_runs",
+  "vendors",
+  "purchase_orders",
+  "po_line_items",
+  "goods_received_notes",
+  "grn_line_items",
+  "supplier_invoices",
+  "supplier_invoice_line_items",
+  "payment_runs",
+  "payment_run_items",
+  "ingestion_sources",
+  "documents",
+  "events",
+  "integrations",
+  "sync_runs",
+  "metrics_snapshots",
+  "report_runs",
+] as const;
+
+/** Tables with bespoke policies — asserted separately in the test. */
+export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

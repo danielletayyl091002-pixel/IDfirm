@@ -1,0 +1,36 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { getDevSession, listDevUsers } from "@/lib/auth/dev-login";
+import { DevUserSwitcher } from "@/components/dev-user-switcher";
+
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const session = await getDevSession();
+  if (!session) redirect("/login");
+
+  // Dev switcher is dev-only.
+  const users = process.env.NODE_ENV !== "production" ? await listDevUsers() : [];
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
+          <nav className="flex items-center gap-4 text-sm">
+            <Link href="/dashboard" className="font-semibold">ID-Ops</Link>
+            <Link href="/dashboard/library" className="text-muted-foreground hover:text-foreground">Library</Link>
+            <Link href="/dashboard/leads" className="text-muted-foreground hover:text-foreground">Leads</Link>
+            <Link href="/dashboard/quotes" className="text-muted-foreground hover:text-foreground">Quotes</Link>
+          </nav>
+          {process.env.NODE_ENV !== "production" && (
+            <DevUserSwitcher
+              currentUserId={session.userId}
+              currentUserName={session.name}
+              currentFirmName={session.firmName}
+              users={users}
+            />
+          )}
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
+    </div>
+  );
+}

@@ -1,0 +1,287 @@
+import "dotenv/config";
+import postgres from "postgres";
+
+/**
+ * Deterministic UUIDs. Referenced by tests/rls/isolation.test.ts.
+ * Keep in sync with tests/rls/fixtures.ts.
+ */
+export const FIRM_A = "11111111-1111-1111-1111-111111111111";
+export const FIRM_B = "22222222-2222-2222-2222-222222222222";
+
+const url = process.env.DATABASE_ADMIN_URL || process.env.DATABASE_URL;
+if (!url) {
+  console.error("DATABASE_URL is required");
+  process.exit(1);
+}
+const client = postgres(url, { max: 1, prepare: false });
+
+/**
+ * Seed firms with intentionally overlapping shapes — same SKU codes, same
+ * client names — so an RLS leak would produce visible cross-contamination.
+ */
+async function seedFirm(opts: {
+  firmId: string;
+  firmName: string;
+  slug: string;
+  uen: string;
+  designerEmail: string;
+  clientName: string;
+  budgetMinCents: number;
+  budgetMaxCents: number;
+}) {
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${opts.firmId}, true)`;
+
+    await tx`
+      INSERT INTO firms (id, name, slug, uen, casetrust_number, gst_registered)
+      VALUES (${opts.firmId}, ${opts.firmName}, ${opts.slug}, ${opts.uen}, ${"CT-" + opts.uen}, true)
+    `;
+
+    const [designer] = await tx<{ id: string }[]>`
+      INSERT INTO users (firm_id, email, name, role)
+      VALUES (${opts.firmId}, ${opts.designerEmail}, 'Demo Designer', 'designer')
+      RETURNING id
+    `;
+
+    const [client1] = await tx<{ id: string }[]>`
+      INSERT INTO clients (firm_id, name, email, phone, address, pdpa_consent_at)
+      VALUES (${opts.firmId}, ${opts.clientName}, 'client@example.sg', '+6591234567',
+              'Blk 123 Demo Ave #10-01', now())
+      RETURNING id
+    `;
+
+    const [lead] = await tx<{ id: string }[]>`
+      INSERT INTO leads (firm_id, source, raw_input, property_type, scope_summary,
+                         budget_band_min_cents, budget_band_max_cents, timeline,
+                         status, qualified_at, assigned_to)
+      VALUES (${opts.firmId}, 'web',
+              ${tx.json({ note: "seed" })},
+              'hdb', '4-room full reno',
+              ${opts.budgetMinCents}, ${opts.budgetMaxCents},
+              '3 months', 'qualified', now(), ${designer!.id})
+      RETURNING id
+    `;
+
+    const [project] = await tx<{ id: string }[]>`
+      INSERT INTO projects (firm_id, lead_id, client_id, name, property_address, status)
+      VALUES (${opts.firmId}, ${lead!.id}, ${client1!.id},
+              ${opts.clientName + " Residence"}, 'Blk 123 Demo Ave #10-01', 'active')
+      RETURNING id
+    `;
+
+    // Overlapping SKUs across firms — makes RLS leaks visible.
+    await tx`
+      INSERT INTO material_items (firm_id, category, sku, description, unit,
+                                  unit_cost_cents, markup_pct_bps, vendor,
+                                  lead_time_days, hdb_approved, tags)
+      VALUES
+        (${opts.firmId}, 'tiling', 'TILE-001', 'Porcelain tile 600x600', 'sqft',
+         850, 3500, 'Tile Co SG', 14, true, ARRAY['bathroom','floor']),
+        (${opts.firmId}, 'carpentry', 'CARP-001', 'Kitchen cabinet carcass', 'linear_ft',
+         18000, 4000, 'WoodWorks Pte Ltd', 21, true, ARRAY['kitchen']),
+        (${opts.firmId}, 'lighting', 'LIGHT-001', 'Downlight 5W warm white', 'pc',
+         2500, 4500, 'Lite SG', 7, true, ARRAY['ceiling'])
+    `;
+
+    await tx`
+      INSERT INTO labor_rates (firm_id, trade, rate_cents, unit)
+      VALUES
+        (${opts.firmId}, 'carpentry', 42000, 'per_day'),
+        (${opts.firmId}, 'tiling', 850, 'per_sqft'),
+        (${opts.firmId}, 'painting', 350, 'per_sqft')
+    `;
+
+    const [quote] = await tx<{ id: string }[]>`
+      INSERT INTO quotes (firm_id, project_id, version, status,
+                          subtotal_cents, gst_cents, total_cents,
+                          margin_pct_bps, generated_by_agent, portal_token)
+      VALUES (${opts.firmId}, ${project!.id}, 1, 'draft',
+              5000000, 450000, 5450000, 3500, false,
+              ${"tok-" + opts.firmId.slice(0, 8)})
+      RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO quote_line_items (firm_id, quote_id, position, category,
+                                    description, qty, unit, unit_price_cents, total_cents)
+      VALUES
+        (${opts.firmId}, ${quote!.id}, 1, 'tiling',  'Master bath tiling', 60,  'sqft', 1500, 90000),
+        (${opts.firmId}, ${quote!.id}, 2, 'carpentry', 'Kitchen cabinets', 12,  'linear_ft', 25000, 300000),
+        (${opts.firmId}, ${quote!.id}, 3, 'painting', 'Whole unit 3-coat', 750, 'sqft', 550, 412500)
+    `;
+
+    // Phase 2+ scaffolded tables — seed one row each so the RLS test can
+    // exercise UPDATE/DELETE/mutate-firm-id across every firm-scoped table.
+    const [contract] = await tx<{ id: string }[]>`
+      INSERT INTO contracts (firm_id, quote_id, status, terms_version)
+      VALUES (${opts.firmId}, ${quote!.id}, 'draft', 'v1') RETURNING id
+    `;
+    void contract;
+
+    const [invoice] = await tx<{ id: string }[]>`
+      INSERT INTO invoices (firm_id, project_id, type, amount_cents, gst_cents, total_cents, status)
+      VALUES (${opts.firmId}, ${project!.id}, 'deposit', 1000000, 90000, 1090000, 'draft')
+      RETURNING id
+    `;
+    void invoice;
+
+    await tx`
+      INSERT INTO client_portal_events (firm_id, quote_id, event_type, payload)
+      VALUES (${opts.firmId}, ${quote!.id}, 'viewed', ${tx.json({ via: "seed" })})
+    `;
+
+    await tx`
+      INSERT INTO memory_chunks (firm_id, source_type, source_id, content)
+      VALUES (${opts.firmId}, 'quote', ${quote!.id}, 'seed memory chunk')
+    `;
+
+    await tx`
+      INSERT INTO agent_runs (firm_id, agent_name, input)
+      VALUES (${opts.firmId}, 'seed', ${tx.json({ note: "seed" })})
+    `;
+
+    const [vendor] = await tx<{ id: string }[]>`
+      INSERT INTO vendors (firm_id, name, uen, gst_registered, payment_terms_days, contact_email)
+      VALUES (${opts.firmId}, 'Demo Vendor Pte Ltd', ${"V-" + opts.uen}, true, 30, 'ops@vendor.sg')
+      RETURNING id
+    `;
+
+    const [po] = await tx<{ id: string }[]>`
+      INSERT INTO purchase_orders (firm_id, project_id, vendor_id, status, total_cents, gst_cents, currency)
+      VALUES (${opts.firmId}, ${project!.id}, ${vendor!.id}, 'draft', 500000, 45000, 'SGD')
+      RETURNING id
+    `;
+
+    const [poLine] = await tx<{ id: string }[]>`
+      INSERT INTO po_line_items (firm_id, po_id, description, qty, unit, unit_price_cents, total_cents)
+      VALUES (${opts.firmId}, ${po!.id}, 'Demo supply', 1, 'lot', 500000, 500000)
+      RETURNING id
+    `;
+
+    const [grn] = await tx<{ id: string }[]>`
+      INSERT INTO goods_received_notes (firm_id, po_id)
+      VALUES (${opts.firmId}, ${po!.id}) RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO grn_line_items (firm_id, grn_id, po_line_id, qty_received, condition)
+      VALUES (${opts.firmId}, ${grn!.id}, ${poLine!.id}, 1, 'ok')
+    `;
+
+    const [si] = await tx<{ id: string }[]>`
+      INSERT INTO supplier_invoices (firm_id, vendor_id, po_id, status, invoice_number,
+                                     invoice_date, total_cents, gst_cents, currency)
+      VALUES (${opts.firmId}, ${vendor!.id}, ${po!.id}, 'received',
+              ${"INV-" + opts.uen}, '2026-04-01', 500000, 45000, 'SGD')
+      RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO supplier_invoice_line_items (firm_id, supplier_invoice_id, description, qty, unit, unit_price_cents, total_cents)
+      VALUES (${opts.firmId}, ${si!.id}, 'Demo invoice line', 1, 'lot', 500000, 500000)
+    `;
+
+    const [pr] = await tx<{ id: string }[]>`
+      INSERT INTO payment_runs (firm_id, scheduled_for, status, total_cents)
+      VALUES (${opts.firmId}, now(), 'draft', 500000) RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO payment_run_items (firm_id, payment_run_id, supplier_invoice_id, amount_cents, status)
+      VALUES (${opts.firmId}, ${pr!.id}, ${si!.id}, 500000, 'pending')
+    `;
+
+    const [ingestion] = await tx<{ id: string }[]>`
+      INSERT INTO ingestion_sources (firm_id, channel_type, config, is_active)
+      VALUES (${opts.firmId}, 'email', ${tx.json({ inbox: "ops@firm.sg" })}, true)
+      RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO documents (firm_id, source_channel, ingestion_source_id, storage_path,
+                             mime_type, classifier_result, routing_status, routed_to)
+      VALUES (${opts.firmId}, 'email', ${ingestion!.id}, ${"firm/" + opts.firmId + "/doc1.pdf"},
+              'application/pdf', ${tx.json({ doc_type: "unknown" })}, 'pending', ${tx.json([])})
+    `;
+
+    await tx`
+      INSERT INTO events (firm_id, name, subject_type, subject_id, payload)
+      VALUES (${opts.firmId}, 'quote.created', 'quote', ${quote!.id}, ${tx.json({ via: "seed" })})
+    `;
+
+    const [integration] = await tx<{ id: string }[]>`
+      INSERT INTO integrations (firm_id, provider, status, credentials)
+      VALUES (${opts.firmId}, 'xero', 'pending', ${tx.json({})}) RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO sync_runs (firm_id, integration_id, status, records_synced)
+      VALUES (${opts.firmId}, ${integration!.id}, 'completed', 0)
+    `;
+
+    await tx`
+      INSERT INTO metrics_snapshots (firm_id, metric_key, period_type, period_start, period_end, value)
+      VALUES (${opts.firmId}, 'quotes.count', 'daily', '2026-04-01', '2026-04-02', ${tx.json({ n: 1 })})
+    `;
+
+    const [def] = await tx<{ id: string }[]>`
+      INSERT INTO report_definitions (firm_id, name, spec)
+      VALUES (${opts.firmId}, 'Monthly activity', ${tx.json({ kind: "activity" })})
+      RETURNING id
+    `;
+
+    await tx`
+      INSERT INTO report_runs (firm_id, definition_id, output_url, delivered_to)
+      VALUES (${opts.firmId}, ${def!.id}, NULL, ${tx.json([])})
+    `;
+  });
+}
+
+async function main() {
+  console.log("clearing existing seed data...");
+  // Deletions cascade through FKs. Must run per-firm under the right GUC
+  // because FORCE RLS also applies to DELETE. Unset GUC first so the
+  // safety-deny behavior is demonstrated — then per-firm under each GUC.
+  for (const id of [FIRM_A, FIRM_B]) {
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${id}, true)`;
+      await tx`DELETE FROM firms WHERE id = ${id}`;
+    });
+  }
+
+  console.log("seeding Firm A...");
+  await seedFirm({
+    firmId: FIRM_A,
+    firmName: "Alpha Interiors Pte Ltd",
+    slug: "alpha-interiors",
+    uen: "202100001A",
+    designerEmail: "designer@alpha.sg",
+    clientName: "Mr Tan",
+    budgetMinCents: 4000000,
+    budgetMaxCents: 6000000,
+  });
+
+  console.log("seeding Firm B...");
+  await seedFirm({
+    firmId: FIRM_B,
+    firmName: "Bravo Design Studio",
+    slug: "bravo-design-studio",
+    uen: "202100002B",
+    designerEmail: "designer@bravo.sg",
+    clientName: "Mr Tan", // same name on purpose
+    budgetMinCents: 5000000,
+    budgetMaxCents: 8000000,
+  });
+
+  console.log("seed complete");
+  console.log(`  FIRM_A = ${FIRM_A}`);
+  console.log(`  FIRM_B = ${FIRM_B}`);
+}
+
+import { pathToFileURL } from "node:url";
+const entry = process.argv[1] ? pathToFileURL(process.argv[1]).href : null;
+if (entry && import.meta.url === entry) {
+  main()
+    .catch((e) => { console.error(e); process.exit(1); })
+    .finally(() => client.end());
+}
