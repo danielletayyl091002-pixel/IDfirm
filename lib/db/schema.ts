@@ -48,6 +48,7 @@ export const firms = pgTable("firms", {
   gstRegistered: boolean("gst_registered").notNull().default(true),
   invoiceNumberPrefix: text("invoice_number_prefix").notNull().default("FIRM"),
   defaultDepositPctBps: integer("default_deposit_pct_bps").notNull().default(2000),
+  agentModes: jsonb("agent_modes").notNull().default({}),
   ...timestamps,
 });
 
@@ -328,6 +329,7 @@ export const purchaseOrders = pgTable(
     projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "restrict" }),
     vendorId: uuid("vendor_id").notNull().references(() => vendors.id, { onDelete: "restrict" }),
     status: poStatus("status").notNull().default("draft"),
+    poNumber: text("po_number"),
     totalCents: moneyCents("total_cents").notNull().default(0),
     gstCents: moneyCents("gst_cents").notNull().default(0),
     currency: text("currency").notNull().default("SGD"),
@@ -400,6 +402,8 @@ export const supplierInvoices = pgTable(
     sourceDocumentId: uuid("source_document_id"),
     extractedData: jsonb("extracted_data").notNull().default({}),
     matchConfidence: integer("match_confidence"),
+    matchSource: text("match_source").notNull().default("manual"),
+    matchResult: jsonb("match_result"),
     discrepancyReason: text("discrepancy_reason"),
     xeroInvoiceId: text("xero_invoice_id"),
     ...timestamps,
@@ -578,15 +582,16 @@ export const reportRuns = pgTable(
   (t) => [index("report_runs_firm_id_idx").on(t.firmId)]
 );
 
-export const invoiceNumberSequences = pgTable(
-  "invoice_number_sequences",
+export const numberSequences = pgTable(
+  "number_sequences",
   {
     firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),           // 'INV' | 'PO' | future 'GRN' etc.
     year: integer("year").notNull(),
     nextNumber: integer("next_number").notNull().default(1),
     ...timestamps,
   },
-  (t) => [index("invoice_number_sequences_firm_idx").on(t.firmId)]
+  (t) => [index("number_sequences_firm_idx").on(t.firmId)]
 );
 
 export const firmContractTemplates = pgTable(
@@ -642,7 +647,7 @@ export const FIRM_SCOPED_TABLES = [
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
-export const NON_ID_FIRM_SCOPED_TABLES = ["invoice_number_sequences"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
 
 /** Tables with bespoke RLS policies — tested separately. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

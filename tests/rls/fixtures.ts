@@ -35,7 +35,7 @@ export const FIRM_SCOPED_TABLES = [
   "firm_contract_templates",
 ] as const;
 
-export const NON_ID_FIRM_SCOPED_TABLES = ["invoice_number_sequences"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

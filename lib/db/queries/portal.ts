@@ -10,7 +10,7 @@ import { sql as dsql, eq, and } from "drizzle-orm";
 import { db, withFirm } from "@/lib/db/client";
 import { quotes, quoteLineItems, clients, projects, firms, clientPortalEvents, contracts, events as eventsTable, invoices } from "@/lib/db/schema";
 import { computeDeposit, roundHalfUp } from "@/lib/finance/rounding";
-import { allocateInvoiceNumber } from "./invoice-number";
+import { allocateInvoiceNumber } from "./number-sequence";
 
 export type PortalLookupError =
   | { ok: false; code: "not_found" }

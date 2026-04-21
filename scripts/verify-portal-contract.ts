@@ -13,7 +13,7 @@ import { renderTemplate } from "@/lib/contract/template";
 import { computeDeposit, roundHalfUp } from "@/lib/finance/rounding";
 import { markQuoteAsSent, insertAgentDraft, saveQuoteLines } from "@/lib/db/queries/quotes";
 import { getQuoteByToken, acceptQuoteByToken, signContractByToken } from "@/lib/db/queries/portal";
-import { allocateInvoiceNumber } from "@/lib/db/queries/invoice-number";
+import { allocateInvoiceNumber } from "@/lib/db/queries/number-sequence";
 import { renderContractBuffer } from "@/lib/pdf/contract";
 import { renderInvoiceBuffer } from "@/lib/pdf/invoice";
 import { __resetRateLimitForTests, checkRate } from "@/lib/rate-limit";
