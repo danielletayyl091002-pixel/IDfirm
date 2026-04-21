@@ -21,6 +21,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <Link href="/dashboard/quotes" className="text-muted-foreground hover:text-foreground">Quotes</Link>
             <Link href="/dashboard/procurement" className="text-muted-foreground hover:text-foreground">Procurement</Link>
             <Link href="/dashboard/documents" className="text-muted-foreground hover:text-foreground">Documents</Link>
+            <Link href="/dashboard/reports" className="text-muted-foreground hover:text-foreground">Reports</Link>
             <Link href="/dashboard/settings" className="text-muted-foreground hover:text-foreground">Settings</Link>
           </nav>
           {process.env.NODE_ENV !== "production" && (
