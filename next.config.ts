@@ -15,8 +15,14 @@ const config: NextConfig = {
   reactStrictMode: true,
   experimental: { typedRoutes: true },
   async headers() {
+    // Apply to all routes except /portal/:token — client-facing portal may
+    // need iframe embedding (e.g., email clients, preview cards) in future.
+    // Portal pages still get X-Content-Type-Options and Referrer-Policy via
+    // the portal-safe subset below.
+    const PORTAL_SAFE_HEADERS = SECURITY_HEADERS.filter((h) => h.key !== "X-Frame-Options");
     return [
-      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/portal/:token*", headers: PORTAL_SAFE_HEADERS },
+      { source: "/((?!portal/).*)", headers: SECURITY_HEADERS },
     ];
   },
 };

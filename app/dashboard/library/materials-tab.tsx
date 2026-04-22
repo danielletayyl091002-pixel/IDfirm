@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { MaterialDialog } from "./material-dialog";
 import { CsvImportDialog } from "./csv-import-dialog";
 import { deleteMaterialAction, importMaterialsCsvAction } from "./actions";
@@ -15,7 +16,7 @@ import type { MaterialRow } from "@/lib/validation/material";
 import { MATERIAL_CATEGORIES } from "@/lib/validation/material";
 import { centsToSgd } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
-import { Trash2, Pencil, Plus, Upload, Download } from "lucide-react";
+import { Trash2, Pencil, Plus, Upload, Download, Boxes } from "lucide-react";
 
 type OptimisticAction =
   | { type: "create"; row: MaterialRow }
@@ -129,8 +130,20 @@ export function MaterialsTab(props: {
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="py-10 text-center text-sm text-muted-foreground">
-                  No materials — click <span className="font-medium">Add material</span> or import a CSV.
+                <TableCell colSpan={9} className="py-0">
+                  <EmptyState
+                    icon={Boxes}
+                    title={props.initialSearch || props.initialCategory ? "No materials match these filters" : "No materials yet"}
+                    description={props.initialSearch || props.initialCategory
+                      ? "Try clearing the search or category filter."
+                      : "Add materials manually or import a CSV to start building quotes from your catalog."}
+                    cta={!props.initialSearch && !props.initialCategory && (
+                      <div className="flex gap-2">
+                        <Button onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" />Add material</Button>
+                        <Button variant="outline" onClick={() => setImporting(true)}><Upload className="mr-1 h-4 w-4" />Import CSV</Button>
+                      </div>
+                    )}
+                  />
                 </TableCell>
               </TableRow>
             )}

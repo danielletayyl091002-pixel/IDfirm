@@ -6,11 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SearchInput } from "@/components/ui/search-input";
+import { SortableHeader } from "@/components/ui/sortable-header";
+import { PaginationBar } from "@/components/ui/pagination-bar";
+import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { toast } from "@/components/ui/sonner";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, Store } from "lucide-react";
 import type { VendorRow } from "@/lib/validation/vendor";
 import { createVendorAction, updateVendorAction, deleteVendorAction } from "./actions";
 
@@ -25,12 +31,37 @@ const formFromRow = (r: VendorRow): FormV => ({
   bankAccount: r.bankAccount ?? "", xeroContactId: r.xeroContactId ?? "",
 });
 
-export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
+export function VendorsClient({
+  initialRows,
+  nextCursor,
+  hasPrev,
+  initialSearch,
+}: {
+  initialRows: VendorRow[];
+  nextCursor: string | null;
+  hasPrev: boolean;
+  initialSearch: string;
+}) {
   const router = useRouter();
   const [rows, setRows] = React.useState(initialRows);
+  React.useEffect(() => { setRows(initialRows); setSelected(new Set()); }, [initialRows]);
   const [pending, start] = React.useTransition();
   const [creating, setCreating] = React.useState(false);
   const [editing, setEditing] = React.useState<VendorRow | null>(null);
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+
+  function toggleRow(id: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+  }
+  function toggleAll() {
+    setSelected((s) => s.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)));
+  }
+  const allChecked = rows.length > 0 && selected.size === rows.length;
+  const someChecked = selected.size > 0 && selected.size < rows.length;
 
   async function handleDelete(id: string) {
     const res = await deleteVendorAction(id);
@@ -38,9 +69,23 @@ export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
     else toast.error("Delete failed");
   }
 
+  async function handleBulkDelete() {
+    const ids = Array.from(selected);
+    const results = await Promise.allSettled(ids.map((id) => deleteVendorAction(id)));
+    let ok = 0, fail = 0;
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value.ok) ok++; else fail++;
+    }
+    if (ok > 0) setRows((r) => r.filter((x) => !selected.has(x.id)));
+    setSelected(new Set());
+    if (fail > 0) toast.error(`Deleted ${ok}, failed ${fail}`, { description: "Some rows may be referenced by POs or invoices." });
+    else toast.success(`Deleted ${ok} vendor${ok === 1 ? "" : "s"}`);
+    router.refresh();
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex items-end justify-between">
+      <div className="flex items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Vendors</h1>
           <p className="text-sm text-muted-foreground">Suppliers for POs and supplier invoices.</p>
@@ -48,45 +93,90 @@ export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
         <Button onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" />Add vendor</Button>
       </div>
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>UEN</TableHead>
-              <TableHead>GST</TableHead>
-              <TableHead>Payment terms</TableHead>
-              <TableHead>Contact</TableHead>
-              <TableHead className="w-24 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 && (
-              <TableRow><TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">No vendors yet.</TableCell></TableRow>
-            )}
-            {rows.map((r) => (
-              <TableRow key={r.id} className={pending ? "opacity-60" : undefined}>
-                <TableCell className="font-medium">{r.name}</TableCell>
-                <TableCell className="font-mono text-xs">{r.uen ?? "—"}</TableCell>
-                <TableCell>{r.gstRegistered ? "✓" : "—"}</TableCell>
-                <TableCell>{r.paymentTermsDays}d</TableCell>
-                <TableCell className="text-xs">{r.contactEmail ?? "—"}</TableCell>
-                <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" aria-label="Edit vendor" onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>
-                  <ConfirmDialog
-                    trigger={<Button size="icon" variant="ghost" aria-label="Delete vendor"><Trash2 className="h-4 w-4" /></Button>}
-                    title={`Delete ${r.name}?`}
-                    description="This cannot be undone. Existing POs and invoices referencing this vendor will keep their stored copy of the vendor name."
-                    confirmLabel="Delete"
-                    destructive
-                    onConfirm={() => handleDelete(r.id)}
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput placeholder="Search vendor name or UEN…" className="w-80" />
+        {initialSearch && <span className="text-xs text-muted-foreground">filtering by: <code className="font-mono">{initialSearch}</code></span>}
       </div>
+
+      {rows.length === 0 ? (
+        <div className="rounded-md border">
+          <EmptyState
+            icon={Store}
+            title={initialSearch ? "No vendors match that search" : "No vendors yet"}
+            description={initialSearch ? "Try a different keyword, or clear the search." : "Add your first vendor to start creating POs and supplier invoices."}
+            cta={!initialSearch && <Button onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" />Add vendor</Button>}
+          />
+        </div>
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                    onCheckedChange={toggleAll}
+                    aria-label="Select all vendors on this page"
+                  />
+                </TableHead>
+                <TableHead><SortableHeader field="name" label="Name" /></TableHead>
+                <TableHead>UEN</TableHead>
+                <TableHead>GST</TableHead>
+                <TableHead>Payment terms</TableHead>
+                <TableHead>Contact</TableHead>
+                <TableHead><SortableHeader field="created_at" label="Created" /></TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id} className={pending ? "opacity-60" : undefined} data-state={selected.has(r.id) ? "selected" : undefined}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(r.id)}
+                      onCheckedChange={() => toggleRow(r.id)}
+                      aria-label={`Select ${r.name}`}
+                    />
+                  </TableCell>
+                  <TableCell className="font-medium">{r.name}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.uen ?? "—"}</TableCell>
+                  <TableCell>{r.gstRegistered ? "✓" : "—"}</TableCell>
+                  <TableCell>{r.paymentTermsDays}d</TableCell>
+                  <TableCell className="text-xs">{r.contactEmail ?? "—"}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleDateString()}</TableCell>
+                  <TableCell className="text-right">
+                    <Button size="icon" variant="ghost" aria-label="Edit vendor" onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>
+                    <ConfirmDialog
+                      trigger={<Button size="icon" variant="ghost" aria-label="Delete vendor"><Trash2 className="h-4 w-4" /></Button>}
+                      title={`Delete ${r.name}?`}
+                      description="This cannot be undone. Existing POs and invoices referencing this vendor will keep their stored copy of the vendor name."
+                      confirmLabel="Delete"
+                      destructive
+                      onConfirm={() => handleDelete(r.id)}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {rows.length > 0 && (
+        <PaginationBar
+          rowsOnPage={rows.length}
+          nextCursor={nextCursor}
+          hasPrev={hasPrev}
+        />
+      )}
+
+      <BulkActionsBar
+        selectedCount={selected.size}
+        entityLabelSingular="vendor"
+        entityLabelPlural="vendors"
+        onClear={() => setSelected(new Set())}
+        onConfirmDelete={handleBulkDelete}
+      />
 
       {(creating || editing) && (
         <VendorDialog
@@ -110,6 +200,12 @@ export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
 function VendorDialog(props: { mode: "create" | "edit"; initial: FormV; rowId: string | null; onClose: (saved?: VendorRow) => void }) {
   const [v, setV] = React.useState(props.initial);
   const [pending, start] = React.useTransition();
+  // Track dirtiness: disable Save if nothing changed (edit mode only).
+  const dirty = React.useMemo(() => {
+    if (props.mode === "create") return true;
+    return JSON.stringify(v) !== JSON.stringify(props.initial);
+  }, [v, props.initial, props.mode]);
+
   function submit() {
     start(async () => {
       const input = {
@@ -131,22 +227,22 @@ function VendorDialog(props: { mode: "create" | "edit"; initial: FormV; rowId: s
           <DialogTitle>{props.mode === "create" ? "Add vendor" : "Edit vendor"}</DialogTitle>
           <DialogDescription>Bank account stored plaintext in dev. Phase 3 adds envelope encryption.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
-          <div><Label>Name</Label><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
+        <form onSubmit={(e) => { e.preventDefault(); if (dirty && v.name.trim()) submit(); }} className="space-y-3">
+          <div><Label>Name</Label><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} autoFocus /></div>
           <div><Label>UEN</Label><Input value={v.uen} onChange={(e) => setV({ ...v, uen: e.target.value })} /></div>
           <div className="flex items-center gap-3"><Switch checked={v.gstRegistered} onCheckedChange={(b) => setV({ ...v, gstRegistered: b })} /><Label>GST registered</Label></div>
           <div><Label>Payment terms (days)</Label><Input type="number" min={0} value={v.paymentTermsDays} onChange={(e) => setV({ ...v, paymentTermsDays: Number(e.target.value) })} /></div>
           <div><Label>Contact email</Label><Input type="email" value={v.contactEmail} onChange={(e) => setV({ ...v, contactEmail: e.target.value })} /></div>
           <div><Label>Bank account (dev plaintext)</Label><Input value={v.bankAccount} onChange={(e) => setV({ ...v, bankAccount: e.target.value })} /></div>
           <div><Label>Xero contact id</Label><Input value={v.xeroContactId} onChange={(e) => setV({ ...v, xeroContactId: e.target.value })} /></div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => props.onClose()}>Cancel</Button>
-          <Button onClick={submit} disabled={pending || !v.name.trim()}>
-            {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {pending ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => props.onClose()}>Cancel</Button>
+            <Button type="submit" disabled={pending || !v.name.trim() || !dirty}>
+              {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {pending ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

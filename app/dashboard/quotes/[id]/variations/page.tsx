@@ -5,7 +5,9 @@ import { withFirm } from "@/lib/db/client";
 import { quotes } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { listVariationsForQuote } from "@/lib/db/queries/variations";
+import { GitBranchPlus } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState } from "@/components/ui/empty-state";
 import { centsToSgd } from "@/lib/utils";
 import { CreateVariationButton } from "./create-button";
 
@@ -28,11 +30,20 @@ export default async function VariationsPage({ params }: { params: Promise<{ id:
         </div>
         <CreateVariationButton parentQuoteId={id} />
       </div>
+      {vs.length === 0 ? (
+        <div className="rounded-md border">
+          <EmptyState
+            icon={GitBranchPlus}
+            title="No variations yet"
+            description="Create a variation order when the scope changes after the contract is signed. Accepted variations flow into the contract total."
+            cta={<CreateVariationButton parentQuoteId={id} />}
+          />
+        </div>
+      ) : (
       <div className="rounded-md border">
         <Table>
           <TableHeader><TableRow><TableHead>Variation</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Total</TableHead><TableHead>Accepted</TableHead></TableRow></TableHeader>
           <TableBody>
-            {vs.length === 0 && <TableRow><TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">No variations yet.</TableCell></TableRow>}
             {vs.map((v) => (
               <TableRow key={v.id}>
                 <TableCell><Link href={`/dashboard/quotes/${v.id}`} className="underline font-mono text-xs">{v.id.slice(0, 8)}</Link></TableCell>
@@ -44,6 +55,7 @@ export default async function VariationsPage({ params }: { params: Promise<{ id:
           </TableBody>
         </Table>
       </div>
+      )}
     </div>
   );
 }

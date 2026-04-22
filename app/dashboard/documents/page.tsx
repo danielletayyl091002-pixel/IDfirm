@@ -2,8 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listDocuments } from "@/lib/db/queries/documents";
+import { FileText } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { DocumentRowActions } from "./row-actions";
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ showDeleted?: string }> }) {
@@ -26,6 +28,16 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           <Link href="/dashboard/documents/upload"><Button>Upload document</Button></Link>
         </div>
       </div>
+      {rows.length === 0 ? (
+        <div className="rounded-md border">
+          <EmptyState
+            icon={FileText}
+            title={sp.showDeleted === "1" ? "No documents (including deleted) yet" : "No documents yet"}
+            description="Upload contracts, invoices, floorplans, or supplier quotes. The classifier will route them to the right workflow."
+            cta={<Link href="/dashboard/documents/upload"><Button>Upload document</Button></Link>}
+          />
+        </div>
+      ) : (
       <div className="rounded-md border">
         <Table>
           <TableHeader>
@@ -40,7 +52,6 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">No documents.</TableCell></TableRow>}
             {rows.map((r) => {
               const docType = (r.classifierResult as Record<string, unknown>)?.doc_type ?? "—";
               const assoc = r.associatedProjectId ? "project"
@@ -64,6 +75,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           </TableBody>
         </Table>
       </div>
+      )}
     </div>
   );
 }

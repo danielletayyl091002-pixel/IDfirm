@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql as dsql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql as dsql } from "drizzle-orm";
 import { db, withFirm } from "@/lib/db/client";
 import { leads, users, firms, events } from "@/lib/db/schema";
 import type { LeadIntakeInput, LeadRow } from "@/lib/validation/lead";
@@ -43,17 +43,25 @@ export async function submitLead(firmId: string, input: LeadIntakeInput): Promis
   });
 }
 
+export type LeadSort =
+  | "created_at:desc" | "created_at:asc"
+  | "status:asc"      | "status:desc";
+
 export type LeadListParams = {
   firmId: string;
   status?: string;
   propertyType?: string;
   search?: string;
+  sort?: LeadSort;
   cursor?: string | null;
 };
 
 export async function listLeads(p: LeadListParams): Promise<{ rows: LeadRow[]; nextCursor: string | null }> {
   return withFirm(p.firmId, async (tx) => {
+    const sort: LeadSort = p.sort ?? "created_at:desc";
+    const isDefaultSort = sort === "created_at:desc";
     const cursor = decodeCursor(p.cursor ?? null);
+
     const filters = [
       p.status ? eq(leads.status, p.status as never) : undefined,
       p.propertyType ? eq(leads.propertyType, p.propertyType as never) : undefined,
@@ -63,10 +71,20 @@ export async function listLeads(p: LeadListParams): Promise<{ rows: LeadRow[]; n
             ilike(dsql`${leads.rawInput} ->> 'email'`, `%${p.search}%`),
           )
         : undefined,
-      cursor
+      isDefaultSort && cursor
         ? dsql`(${leads.createdAt}, ${leads.id}) < (${new Date(cursor.createdAt)}, ${cursor.id})`
         : undefined,
     ].filter(Boolean);
+
+    const orderBy = (() => {
+      switch (sort) {
+        case "created_at:asc":  return [asc(leads.createdAt),  asc(leads.id)];
+        case "status:asc":      return [asc(leads.status),     desc(leads.createdAt)];
+        case "status:desc":     return [desc(leads.status),    desc(leads.createdAt)];
+        case "created_at:desc":
+        default:                return [desc(leads.createdAt), desc(leads.id)];
+      }
+    })();
 
     const rows = await tx
       .select({
@@ -85,11 +103,11 @@ export async function listLeads(p: LeadListParams): Promise<{ rows: LeadRow[]; n
       .from(leads)
       .leftJoin(users, eq(users.id, leads.assignedTo))
       .where(filters.length ? and(...(filters as [])) : undefined)
-      .orderBy(desc(leads.createdAt), desc(leads.id))
+      .orderBy(...orderBy)
       .limit(PAGE_SIZE + 1);
 
     const page = rows.slice(0, PAGE_SIZE);
-    const nextCursorObj: Cursor | null = rows.length > PAGE_SIZE
+    const nextCursorObj: Cursor | null = isDefaultSort && rows.length > PAGE_SIZE
       ? { createdAt: page[page.length - 1]!.createdAt.toISOString(), id: page[page.length - 1]!.id }
       : null;
 

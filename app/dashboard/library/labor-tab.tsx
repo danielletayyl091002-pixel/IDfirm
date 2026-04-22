@@ -6,13 +6,14 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
 import { LaborDialog } from "./labor-dialog";
 import { CsvImportDialog } from "./csv-import-dialog";
 import { deleteLaborAction, importLaborCsvAction } from "./actions";
 import type { LaborRow } from "@/lib/validation/labor";
 import { centsToSgd } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
-import { Trash2, Pencil, Plus, Upload, Download } from "lucide-react";
+import { Trash2, Pencil, Plus, Upload, Download, Hammer } from "lucide-react";
 
 type OptimisticAction =
   | { type: "create"; row: LaborRow }
@@ -74,8 +75,18 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">
-                  No labor rates yet — click <span className="font-medium">Add labor rate</span>.
+                <TableCell colSpan={4} className="py-0">
+                  <EmptyState
+                    icon={Hammer}
+                    title="No labor rates yet"
+                    description="Add standard labor rates (electrical, carpentry, painting…) so quotes can pull them from a shared catalog."
+                    cta={
+                      <div className="flex gap-2">
+                        <Button onClick={() => setCreating(true)}><Plus className="mr-1 h-4 w-4" />Add labor rate</Button>
+                        <Button variant="outline" onClick={() => setImporting(true)}><Upload className="mr-1 h-4 w-4" />Import CSV</Button>
+                      </div>
+                    }
+                  />
                 </TableCell>
               </TableRow>
             )}

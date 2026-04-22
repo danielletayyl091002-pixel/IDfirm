@@ -1,14 +1,23 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { Users } from "lucide-react";
 import { getDevSession } from "@/lib/auth/dev-login";
-import { listLeads } from "@/lib/db/queries/leads";
+import { listLeads, type LeadSort } from "@/lib/db/queries/leads";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SortableHeader } from "@/components/ui/sortable-header";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { LeadsFilters } from "./leads-filters";
+
+const ALLOWED_SORTS: readonly LeadSort[] = ["created_at:desc", "created_at:asc", "status:asc", "status:desc"];
+function coerceSort(raw: string | undefined): LeadSort {
+  return (raw && (ALLOWED_SORTS as readonly string[]).includes(raw)) ? (raw as LeadSort) : "created_at:desc";
+}
 
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; propertyType?: string; cursor?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; propertyType?: string; sort?: string; cursor?: string }>;
 }) {
   const session = await getDevSession();
   if (!session) redirect("/login");
@@ -19,8 +28,11 @@ export default async function LeadsPage({
     search: sp.q?.trim() || undefined,
     status: sp.status && sp.status !== "all" ? sp.status : undefined,
     propertyType: sp.propertyType && sp.propertyType !== "all" ? sp.propertyType : undefined,
+    sort: coerceSort(sp.sort),
     cursor: sp.cursor ?? null,
   });
+  const hasPrev = Boolean(sp.cursor);
+  const hasFilters = Boolean(sp.q?.trim() || (sp.status && sp.status !== "all") || (sp.propertyType && sp.propertyType !== "all"));
 
   return (
     <>
@@ -35,63 +47,57 @@ export default async function LeadsPage({
 
       <LeadsFilters currentQ={sp.q ?? ""} currentStatus={sp.status ?? "all"} currentPropertyType={sp.propertyType ?? "all"} />
 
-      <div className="mt-4 rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Created</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Property</TableHead>
-              <TableHead>Budget</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Assigned to</TableHead>
-              <TableHead className="w-24 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 && (
+      {rows.length === 0 ? (
+        <div className="mt-4 rounded-md border">
+          <EmptyState
+            icon={Users}
+            title={hasFilters ? "No leads match these filters" : "No leads yet"}
+            description={hasFilters
+              ? "Try clearing the search or changing the status / property filter."
+              : "Leads arrive via the public intake form or are entered manually. Share your firm's intake URL to start collecting."}
+          />
+        </div>
+      ) : (
+        <div className="mt-4 rounded-md border">
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
-                  No leads yet.
-                </TableCell>
+                <TableHead><SortableHeader field="created_at" label="Created" /></TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Property</TableHead>
+                <TableHead>Budget</TableHead>
+                <TableHead><SortableHeader field="status" label="Status" /></TableHead>
+                <TableHead>Assigned to</TableHead>
+                <TableHead className="w-24 text-right">Actions</TableHead>
               </TableRow>
-            )}
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString()}</TableCell>
-                <TableCell>
-                  <div className="font-medium">{r.name}</div>
-                  <div className="text-xs text-muted-foreground">{r.email}</div>
-                </TableCell>
-                <TableCell className="capitalize">{r.propertyType ?? "—"}</TableCell>
-                <TableCell>{r.budgetBand ?? "—"}</TableCell>
-                <TableCell><StatusPill status={r.status} /></TableCell>
-                <TableCell>{r.assignedToName ?? "—"}</TableCell>
-                <TableCell className="text-right">
-                  <Link href={`/dashboard/leads/${r.id}`} className="text-sm underline">Open</Link>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString()}</TableCell>
+                  <TableCell>
+                    <div className="font-medium">{r.name}</div>
+                    <div className="text-xs text-muted-foreground">{r.email}</div>
+                  </TableCell>
+                  <TableCell className="capitalize">{r.propertyType ?? "—"}</TableCell>
+                  <TableCell>{r.budgetBand ?? "—"}</TableCell>
+                  <TableCell><StatusPill status={r.status} /></TableCell>
+                  <TableCell>{r.assignedToName ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Link href={`/dashboard/leads/${r.id}` as never} className="text-sm underline">Open</Link>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
-      <div className="mt-4 flex items-center justify-between text-sm">
-        <span className="text-muted-foreground">{rows.length} row{rows.length === 1 ? "" : "s"}</span>
-        {nextCursor && (
-          <Link
-            href={`/dashboard/leads?${new URLSearchParams({
-              ...(sp.q ? { q: sp.q } : {}),
-              ...(sp.status ? { status: sp.status } : {}),
-              ...(sp.propertyType ? { propertyType: sp.propertyType } : {}),
-              cursor: nextCursor,
-            }).toString()}`}
-            className="underline"
-          >
-            Next page →
-          </Link>
-        )}
-      </div>
+      {rows.length > 0 && (
+        <div className="mt-4">
+          <PaginationBar rowsOnPage={rows.length} nextCursor={nextCursor} hasPrev={hasPrev} />
+        </div>
+      )}
     </>
   );
 }

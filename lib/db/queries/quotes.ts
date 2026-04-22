@@ -1,10 +1,11 @@
-import { and, desc, eq, sql as dsql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { quotes, quoteLineItems, projects, leads, materialItems, agentRuns } from "@/lib/db/schema";
 import { quoteTotals } from "@/lib/finance/gst";
 import { computeMargin, revalidateMargin } from "@/lib/finance/margin";
 import { z } from "zod";
 import { QuotationOutputSchema } from "@/lib/agents/quotation/schema";
+import { encodeCursor, decodeCursor, PAGE_SIZE, type Cursor } from "@/lib/validation/pagination";
 
 export const QuoteLineUpdateSchema = z.array(z.object({
   position: z.number().int().min(1),
@@ -19,9 +20,54 @@ export const QuoteLineUpdateSchema = z.array(z.object({
   confidenceScoreBps: z.number().int().min(0).max(10_000).nullable(),
 }));
 
-export async function listQuotes(firmId: string) {
-  return withFirm(firmId, async (tx) =>
-    tx.select({
+export type QuoteSort =
+  | "created_at:desc" | "created_at:asc"
+  | "total:desc"      | "total:asc"
+  | "status:asc"      | "status:desc";
+
+export type QuoteListParams = {
+  firmId: string;
+  search?: string;
+  sort?: QuoteSort;
+  cursor?: string | null;
+};
+
+export async function listQuotes(firmId: string): Promise<Awaited<ReturnType<typeof listQuotesPaged>>["rows"]>;
+export async function listQuotes(p: QuoteListParams): Promise<Awaited<ReturnType<typeof listQuotesPaged>>>;
+export async function listQuotes(arg: string | QuoteListParams) {
+  if (typeof arg === "string") {
+    const { rows } = await listQuotesPaged({ firmId: arg });
+    return rows;
+  }
+  return listQuotesPaged(arg);
+}
+
+async function listQuotesPaged(p: QuoteListParams) {
+  return withFirm(p.firmId, async (tx) => {
+    const sort: QuoteSort = p.sort ?? "created_at:desc";
+    const isDefaultSort = sort === "created_at:desc";
+    const cursor = decodeCursor(p.cursor ?? null);
+
+    const filters = [
+      p.search ? ilike(projects.name, `%${p.search}%`) : undefined,
+      isDefaultSort && cursor
+        ? dsql`(${quotes.createdAt}, ${quotes.id}) < (${new Date(cursor.createdAt)}, ${cursor.id})`
+        : undefined,
+    ].filter(Boolean);
+
+    const orderBy = (() => {
+      switch (sort) {
+        case "created_at:asc":  return [asc(quotes.createdAt),  asc(quotes.id)];
+        case "total:desc":      return [desc(quotes.totalCents), desc(quotes.id)];
+        case "total:asc":       return [asc(quotes.totalCents),  asc(quotes.id)];
+        case "status:asc":      return [asc(quotes.status),      desc(quotes.createdAt)];
+        case "status:desc":     return [desc(quotes.status),     desc(quotes.createdAt)];
+        case "created_at:desc":
+        default:                return [desc(quotes.createdAt), desc(quotes.id)];
+      }
+    })();
+
+    const rows = await tx.select({
       id: quotes.id,
       projectId: quotes.projectId,
       projectName: projects.name,
@@ -34,8 +80,20 @@ export async function listQuotes(firmId: string) {
       generatedByAgent: quotes.generatedByAgent,
       createdAt: quotes.createdAt,
     }).from(quotes).innerJoin(projects, eq(projects.id, quotes.projectId))
-      .orderBy(desc(quotes.createdAt)),
-  );
+      .where(filters.length ? and(...(filters as [])) : undefined)
+      .orderBy(...orderBy)
+      .limit(PAGE_SIZE + 1);
+
+    const page = rows.slice(0, PAGE_SIZE);
+    const nextCursorObj: Cursor | null = isDefaultSort && rows.length > PAGE_SIZE
+      ? { createdAt: page[page.length - 1]!.createdAt.toISOString(), id: page[page.length - 1]!.id }
+      : null;
+
+    return {
+      rows: page,
+      nextCursor: nextCursorObj ? encodeCursor(nextCursorObj) : null,
+    };
+  });
 }
 
 export async function getQuoteWithLines(firmId: string, id: string) {

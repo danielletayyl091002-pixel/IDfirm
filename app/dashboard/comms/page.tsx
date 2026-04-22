@@ -2,7 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listComms } from "@/lib/db/queries/comms";
+import { MessageSquare } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 
 export default async function CommsPage({ searchParams }: { searchParams: Promise<{ direction?: string; channel?: string; q?: string }> }) {
   const s = await getDevSession();
@@ -34,11 +37,24 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
         <label className="text-xs">Search<input name="q" defaultValue={sp.q ?? ""} className="ml-2 rounded border px-2 py-1" /></label>
         <button type="submit" className="rounded border px-3 py-1 text-xs">Apply</button>
       </form>
+      {rows.length === 0 ? (
+        <div className="rounded-md border">
+          <EmptyState
+            icon={MessageSquare}
+            title={sp.q || sp.direction || sp.channel ? "No messages match those filters" : "No messages yet"}
+            description={sp.q || sp.direction || sp.channel
+              ? "Try clearing filters or the search term."
+              : "Comms captures portal replies, outbound client emails, and WhatsApp / SMS logs. Compose a message to get started."}
+            cta={!sp.q && !sp.direction && !sp.channel && (
+              <Link href="/dashboard/comms/compose"><Button>Compose</Button></Link>
+            )}
+          />
+        </div>
+      ) : (
       <div className="rounded-md border">
         <Table>
           <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Client</TableHead><TableHead>Dir</TableHead><TableHead>Channel</TableHead><TableHead>Subject / preview</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">No messages.</TableCell></TableRow>}
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString()}</TableCell>
@@ -56,6 +72,7 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
           </TableBody>
         </Table>
       </div>
+      )}
     </div>
   );
 }
