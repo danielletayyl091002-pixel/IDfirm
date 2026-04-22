@@ -4,6 +4,7 @@ import { getDevSession } from "@/lib/auth/dev-login";
 import { listDocuments } from "@/lib/db/queries/documents";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { DocumentRowActions } from "./row-actions";
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ showDeleted?: string }> }) {
   const s = await getDevSession();
@@ -56,7 +57,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                   <TableCell>{String(docType)}</TableCell>
                   <TableCell>{r.routingStatus}{r.deletedAt ? " (deleted)" : ""}</TableCell>
                   <TableCell className="text-xs">{assoc}</TableCell>
-                  <TableCell className="text-right"><Link href={`/dashboard/documents/${r.id}`} className="underline text-sm">Open</Link></TableCell>
+                  <TableCell className="text-right"><DocumentRowActions id={r.id} deleted={Boolean(r.deletedAt)} /></TableCell>
                 </TableRow>
               );
             })}

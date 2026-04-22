@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession, listDevUsers } from "@/lib/auth/dev-login";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getDevSession();
@@ -24,14 +25,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <Link href="/dashboard/reports" className="text-muted-foreground hover:text-foreground">Reports</Link>
             <Link href="/dashboard/settings" className="text-muted-foreground hover:text-foreground">Settings</Link>
           </nav>
-          {process.env.NODE_ENV !== "production" && (
-            <DevUserSwitcher
-              currentUserId={session.userId}
-              currentUserName={session.name}
-              currentFirmName={session.firmName}
-              users={users}
-            />
-          )}
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            {process.env.NODE_ENV !== "production" && (
+              <DevUserSwitcher
+                currentUserId={session.userId}
+                currentUserName={session.name}
+                currentFirmName={session.firmName}
+                users={users}
+              />
+            )}
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
