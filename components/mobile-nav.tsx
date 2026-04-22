@@ -18,6 +18,7 @@ export const DASHBOARD_NAV_LINKS = [
   { href: "/dashboard",                name: "Home" },
   { href: "/dashboard/library",        name: "Library" },
   { href: "/dashboard/leads",          name: "Leads" },
+  { href: "/dashboard/projects",       name: "Projects" },
   { href: "/dashboard/quotes",         name: "Quotes" },
   { href: "/dashboard/procurement/vendors", name: "Vendors" },
   { href: "/dashboard/procurement/purchase-orders", name: "POs" },

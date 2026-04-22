@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Boxes, Users, FileSignature, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
-  ChevronDown, ChevronRight, Info,
+  ChevronDown, ChevronRight, Info, FolderKanban,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/dashboard", name: "Dashboard", icon: LayoutDashboard },
       { href: "/dashboard/library", name: "Library", icon: Boxes },
       { href: "/dashboard/leads", name: "Leads", icon: Users },
+      { href: "/dashboard/projects", name: "Projects", icon: FolderKanban },
       { href: "/dashboard/quotes", name: "Quotes", icon: FileSignature },
       {
         href: "/dashboard/procurement", name: "Procurement", icon: ShoppingCart,

@@ -3,6 +3,8 @@ import {
   uuid,
   text,
   timestamp,
+  date,
+  bigint,
   boolean,
   integer,
   jsonb,
@@ -38,6 +40,18 @@ export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"])
 export const laborUnit = pgEnum("labor_unit", ["per_sqft", "per_day", "lump_sum"]);
 export const memorySourceType = pgEnum("memory_source_type", ["quote", "contract", "project_note"]);
 export const portalEventType = pgEnum("portal_event_type", ["viewed", "commented", "accepted", "rejected"]);
+
+export const projectPhase = pgEnum("project_phase", [
+  "briefing", "design_concept", "design_development", "permit_submission",
+  "demolition", "carpentry", "tiling_flooring", "plumbing", "electrical",
+  "painting", "finishing", "installation", "handover", "defect_liability",
+  "closed",
+]);
+export const milestoneStatus = pgEnum("milestone_status", ["pending", "in_progress", "completed", "blocked", "skipped"]);
+export const milestoneType = pgEnum("milestone_type", [
+  "phase_start", "phase_complete", "client_signoff", "permit_filed",
+  "permit_approved", "delivery", "inspection", "payment_due", "custom",
+]);
 
 export const firms = pgTable("firms", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -112,9 +126,60 @@ export const projects = pgTable(
     name: text("name").notNull(),
     propertyAddress: text("property_address"),
     status: projectStatus("status").notNull().default("active"),
+    // Added 0012_project_execution.sql:
+    currentPhase: projectPhase("current_phase").notNull().default("briefing"),
+    startDate: date("start_date"),
+    targetCompletionDate: date("target_completion_date"),
+    actualCompletionDate: date("actual_completion_date"),
+    // moneyCents is int4; budget uses bigint because contract values can exceed $21M.
+    budgetTotalCents: bigint("budget_total_cents", { mode: "number" }).notNull().default(0),
+    statusOverrideReason: text("status_override_reason"),
+    ownerUserId: uuid("owner_user_id"),
+    siteSupervisorUserId: uuid("site_supervisor_user_id"),
     ...timestamps,
   },
   (t) => [index("projects_firm_id_idx").on(t.firmId)]
+);
+
+export const projectMilestones = pgTable(
+  "project_milestones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    phase: projectPhase("phase").notNull(),
+    milestoneType: milestoneType("milestone_type").notNull().default("custom"),
+    title: text("title").notNull(),
+    description: text("description"),
+    targetDate: date("target_date"),
+    completedDate: date("completed_date"),
+    status: milestoneStatus("status").notNull().default("pending"),
+    requiresClientSignoff: boolean("requires_client_signoff").notNull().default(false),
+    signedOffAt: timestamp("signed_off_at", { withTimezone: true }),
+    signedOffByName: text("signed_off_by_name"),
+    assignedToUserId: uuid("assigned_to_user_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    index("project_milestones_project_idx").on(t.firmId, t.projectId, t.sortOrder),
+    index("project_milestones_phase_idx").on(t.firmId, t.projectId, t.phase),
+  ]
+);
+
+export const projectPhaseTransitions = pgTable(
+  "project_phase_transitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    fromPhase: projectPhase("from_phase"),
+    toPhase: projectPhase("to_phase").notNull(),
+    transitionedAt: timestamp("transitioned_at", { withTimezone: true }).notNull().defaultNow(),
+    transitionedByUserId: uuid("transitioned_by_user_id").notNull(),
+    notes: text("notes"),
+  },
+  (t) => [index("project_phase_transitions_project_idx").on(t.firmId, t.projectId, t.transitionedAt)]
 );
 
 export const materialItems = pgTable(

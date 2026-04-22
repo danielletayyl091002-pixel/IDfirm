@@ -1,0 +1,293 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { CalendarClock, Clock, Target, Wallet, CheckCircle2, AlertTriangle } from "lucide-react";
+import { getDevSession } from "@/lib/auth/dev-login";
+import { getProjectWithRelations } from "@/lib/db/queries/projects";
+import { PROJECT_PHASES, PHASE_LABELS, phaseIndex, phaseProgress, type ProjectPhase } from "@/lib/project-execution/phases";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentCard, ContentCardHeader, ContentCardBody } from "@/components/layout/content-card";
+import { StatCard } from "@/components/layout/stat-card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { centsToSgd } from "@/lib/utils";
+import { PhaseTransitionPanel } from "./phase-panel";
+import { MilestonesPanel } from "./milestones-panel";
+
+export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const s = await getDevSession();
+  if (!s) redirect("/login");
+  const { id } = await params;
+  const data = await getProjectWithRelations(s.firmId, id);
+  if (!data) notFound();
+
+  const { project, client, owner, supervisor, milestones, transitions, quotes, contracts, invoices, events } = data;
+
+  // Derived stats.
+  const daysActive = project.startDate
+    ? Math.max(0, Math.floor((Date.now() - new Date(project.startDate).getTime()) / (1000 * 60 * 60 * 24)))
+    : null;
+  const daysToTarget = project.targetCompletionDate
+    ? Math.floor((new Date(project.targetCompletionDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+    : null;
+  const milestonesComplete = milestones.filter((m) => m.status === "completed").length;
+  const milestonesTotal = milestones.length;
+  const overdueMilestones = milestones.filter((m) =>
+    m.status !== "completed" && m.status !== "skipped" && m.targetDate
+    && new Date(m.targetDate).getTime() < Date.now()).length;
+
+  return (
+    <div>
+      <Link href="/dashboard/projects" className="mb-2 inline-block text-xs text-muted-foreground hover:text-foreground hover:underline">← Back to projects</Link>
+      <PageHeader
+        title={project.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">{PHASE_LABELS[project.currentPhase]}</span>
+            <StatusBadge status={project.status} />
+            {client && <span className="text-muted-foreground">· {client.name}</span>}
+            {project.propertyAddress && <span className="text-muted-foreground">· {project.propertyAddress}</span>}
+          </span>
+        }
+      />
+
+      {/* Phase progress strip */}
+      <ContentCard className="mb-6">
+        <ContentCardBody>
+          <div className="mb-3 flex items-end justify-between">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Phase progression</div>
+              <div className="mt-1 text-sm">{PHASE_LABELS[project.currentPhase]} · {phaseProgress(project.currentPhase)}% through lifecycle</div>
+            </div>
+            {project.statusOverrideReason && (
+              <span className="inline-flex items-center gap-1 text-xs text-warning">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {project.statusOverrideReason}
+              </span>
+            )}
+          </div>
+          <PhaseStrip current={project.currentPhase} />
+        </ContentCardBody>
+      </ContentCard>
+
+      {/* Stat cards */}
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StatCard label="Days active" value={daysActive ?? "—"} icon={Clock} hint={project.startDate ?? "No start date set"} />
+        <StatCard
+          label="Days to target"
+          value={daysToTarget ?? "—"}
+          icon={Target}
+          hint={project.targetCompletionDate ?? "No target set"}
+        />
+        <StatCard
+          label="Milestones"
+          value={`${milestonesComplete}/${milestonesTotal}`}
+          icon={CheckCircle2}
+          hint={overdueMilestones > 0 ? `${overdueMilestones} overdue` : "on track"}
+        />
+        <StatCard
+          label="Budget"
+          value={project.budgetTotalCents > 0 ? centsToSgd(project.budgetTotalCents) : "—"}
+          icon={Wallet}
+          hint="tracked vs actual spend in Phase 3 reporting"
+        />
+      </div>
+
+      {/* Two-column: left = team + phase transition, right = milestones + linked */}
+      <div className="grid gap-6 md:grid-cols-3">
+        <div className="space-y-6 md:col-span-1">
+          <ContentCard>
+            <ContentCardHeader title="Team" />
+            <ContentCardBody>
+              <dl className="space-y-2 text-sm">
+                <KV k="Owner" v={owner?.name ?? <span className="text-muted-foreground">Unassigned</span>} />
+                <KV k="Site supervisor" v={supervisor?.name ?? <span className="text-muted-foreground">—</span>} />
+                <KV k="Start" v={project.startDate ?? <span className="text-muted-foreground">—</span>} />
+                <KV k="Target" v={project.targetCompletionDate ?? <span className="text-muted-foreground">—</span>} />
+                <KV k="Actual completion" v={project.actualCompletionDate ?? <span className="text-muted-foreground">—</span>} />
+              </dl>
+            </ContentCardBody>
+          </ContentCard>
+
+          <ContentCard>
+            <ContentCardHeader title="Phase controls" subtitle="Transitions are recorded in the audit trail below." />
+            <ContentCardBody>
+              <PhaseTransitionPanel projectId={project.id} currentPhase={project.currentPhase as ProjectPhase} />
+            </ContentCardBody>
+          </ContentCard>
+
+          {transitions.length > 0 && (
+            <ContentCard>
+              <ContentCardHeader title="Transition history" subtitle={`${transitions.length} recorded`} />
+              <ContentCardBody>
+                <ol className="space-y-3 text-sm">
+                  {transitions.slice(0, 10).map((t) => (
+                    <li key={t.id} className="border-l-2 border-primary/40 pl-3">
+                      <div className="text-xs text-muted-foreground tabular-nums">{new Date(t.transitionedAt).toLocaleString()}</div>
+                      <div>
+                        {t.fromPhase ? PHASE_LABELS[t.fromPhase as ProjectPhase] : "(new)"} → <b>{PHASE_LABELS[t.toPhase as ProjectPhase]}</b>
+                      </div>
+                      <div className="text-xs text-muted-foreground">by {t.byUserName ?? "—"}</div>
+                      {t.notes && <div className="mt-1 text-xs italic text-muted-foreground">&ldquo;{t.notes}&rdquo;</div>}
+                    </li>
+                  ))}
+                </ol>
+              </ContentCardBody>
+            </ContentCard>
+          )}
+        </div>
+
+        <div className="space-y-6 md:col-span-2">
+          <ContentCard>
+            <ContentCardHeader title="Milestones" subtitle={`${milestonesComplete} of ${milestonesTotal} complete`} />
+            <ContentCardBody>
+              <MilestonesPanel
+                projectId={project.id}
+                currentPhase={project.currentPhase as ProjectPhase}
+                milestones={milestones.map((m) => ({
+                  ...m,
+                  createdAt: m.createdAt.toISOString(),
+                  updatedAt: m.updatedAt.toISOString(),
+                  signedOffAt: m.signedOffAt?.toISOString() ?? null,
+                }))}
+              />
+            </ContentCardBody>
+          </ContentCard>
+
+          {/* Linked quotes / contracts / invoices */}
+          {(quotes.length > 0 || contracts.length > 0 || invoices.length > 0) && (
+            <ContentCard>
+              <ContentCardHeader title="Linked records" subtitle="Quotes · contracts · invoices tied to this project" />
+              <ContentCardBody padded={false}>
+                {quotes.length > 0 && (
+                  <LinkedSection title="Quotes">
+                    <Table>
+                      <TableHeader><TableRow><TableHead>Version</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Total</TableHead><TableHead>Created</TableHead></TableRow></TableHeader>
+                      <TableBody>
+                        {quotes.map((q) => (
+                          <TableRow key={q.id}>
+                            <TableCell><Link href={`/dashboard/quotes/${q.id}` as never} className="text-primary hover:underline">v{q.version}</Link></TableCell>
+                            <TableCell>{q.status}</TableCell>
+                            <TableCell className="text-right font-mono tabular-nums">{centsToSgd(q.totalCents)}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">{new Date(q.createdAt).toLocaleDateString()}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </LinkedSection>
+                )}
+                {contracts.length > 0 && (
+                  <LinkedSection title="Contracts">
+                    <Table>
+                      <TableHeader><TableRow><TableHead>Template</TableHead><TableHead>Status</TableHead><TableHead>Signed at</TableHead></TableRow></TableHeader>
+                      <TableBody>
+                        {contracts.map((c) => (
+                          <TableRow key={c.id}>
+                            <TableCell><Link href={`/dashboard/contracts/${c.id}` as never} className="text-primary hover:underline">{c.templateVersion}</Link></TableCell>
+                            <TableCell>{c.status}</TableCell>
+                            <TableCell className="text-xs">{c.signedAt ? new Date(c.signedAt).toLocaleString() : "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </LinkedSection>
+                )}
+                {invoices.length > 0 && (
+                  <LinkedSection title="Invoices">
+                    <Table>
+                      <TableHeader><TableRow><TableHead>#</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
+                      <TableBody>
+                        {invoices.map((i) => (
+                          <TableRow key={i.id}>
+                            <TableCell className="font-mono text-xs">{i.invoiceNumber}</TableCell>
+                            <TableCell>{i.type}</TableCell>
+                            <TableCell>{i.status}</TableCell>
+                            <TableCell className="text-right font-mono tabular-nums">{centsToSgd(i.totalCents)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </LinkedSection>
+                )}
+              </ContentCardBody>
+            </ContentCard>
+          )}
+
+          {events.length > 0 && (
+            <ContentCard>
+              <ContentCardHeader title="Activity" subtitle="Latest events" />
+              <ContentCardBody>
+                <ul className="space-y-2 text-sm">
+                  {events.slice(0, 15).map((e) => (
+                    <li key={e.id} className="flex items-center justify-between gap-3 border-b pb-2 last:border-0 last:pb-0">
+                      <span className="font-medium">{e.name}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">{new Date(e.occurredAt).toLocaleString()}</span>
+                    </li>
+                  ))}
+                </ul>
+              </ContentCardBody>
+            </ContentCard>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KV({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className="text-xs uppercase tracking-wider text-muted-foreground">{k}</dt>
+      <dd className="text-right">{v}</dd>
+    </div>
+  );
+}
+
+function LinkedSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="border-b last:border-0">
+      <div className="px-6 pb-2 pt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</div>
+      {children}
+    </section>
+  );
+}
+
+function StatusBadge({ status }: { status: "active" | "on_hold" | "completed" | "cancelled" }) {
+  const cls = ({
+    active: "bg-success/15 text-success",
+    on_hold: "bg-warning/20 text-warning-foreground",
+    completed: "bg-muted text-muted-foreground",
+    cancelled: "bg-destructive/15 text-destructive",
+  } as const)[status];
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${cls}`}>{status.replace("_", " ")}</span>;
+}
+
+/**
+ * Horizontal phase progression strip — a lightweight Gantt-style visualisation.
+ * Each phase is a pill; past phases filled, current outlined+filled, future
+ * phases muted. Hover to see the label on mobile.
+ */
+function PhaseStrip({ current }: { current: ProjectPhase }) {
+  const curI = phaseIndex(current);
+  return (
+    <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+      {PROJECT_PHASES.map((p, i) => {
+        const isPast = i < curI;
+        const isCurrent = i === curI;
+        const base = "flex-shrink-0 rounded-full px-3 py-1 text-xs font-medium tracking-tight";
+        const cls = isCurrent
+          ? "bg-primary text-primary-foreground shadow-sm"
+          : isPast
+          ? "bg-primary/20 text-primary"
+          : "bg-muted text-muted-foreground";
+        return (
+          <span key={p} className={`${base} ${cls}`} title={PHASE_LABELS[p]}>
+            {PHASE_LABELS[p]}
+          </span>
+        );
+      })}
+      <span className="ml-2 inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <CalendarClock className="h-3 w-3" />
+        phase {curI + 1} of {PROJECT_PHASES.length}
+      </span>
+    </div>
+  );
+}
