@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql as dsql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { documents, events, supplierInvoices } from "@/lib/db/schema";
 import { getStorage } from "@/lib/storage";
@@ -150,6 +150,55 @@ export async function softDeleteDocument(firmId: string, id: string, userId: str
       firmId, name: "document.deleted",
       actorUserId: userId, subjectType: "document", subjectId: id, payload: {},
     });
+  });
+}
+
+/**
+ * Bulk soft-delete up to 100 documents in a single tx. One event per row.
+ * Rows already soft-deleted (deletedAt != null) are ignored and not
+ * counted in the return value.
+ */
+export async function softDeleteDocumentsBulk(firmId: string, ids: string[], userId: string | null): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const rows = await tx.update(documents).set({
+      deletedAt: new Date(), deletedByUserId: userId, updatedAt: new Date(),
+    }).where(and(inArray(documents.id, ids), isNull(documents.deletedAt))).returning({ id: documents.id });
+    if (rows.length > 0) {
+      await tx.insert(events).values(rows.map((r) => ({
+        firmId, name: "document.deleted",
+        actorUserId: userId, subjectType: "document" as const, subjectId: r.id, payload: {},
+      })));
+    }
+    return rows.length;
+  });
+}
+
+/**
+ * Bulk route up to 100 documents to the same project. Sets
+ * associatedProjectId + routingStatus='routed'; emits one event per row.
+ */
+export async function bulkRouteDocumentsToProject(firmId: string, ids: string[], projectId: string): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const rows = await tx.update(documents).set({
+      associatedProjectId: projectId,
+      associatedVendorId: null,
+      associatedClientId: null,
+      associatedQuoteId: null,
+      associatedSupplierInvoiceId: null,
+      routedTo: [{ kind: "project", id: projectId }],
+      routingStatus: "routed",
+      updatedAt: new Date(),
+    }).where(and(inArray(documents.id, ids), isNull(documents.deletedAt))).returning({ id: documents.id });
+    if (rows.length > 0) {
+      await tx.insert(events).values(rows.map((r) => ({
+        firmId, name: "document.routed",
+        subjectType: "document" as const, subjectId: r.id,
+        payload: { kind: "project", id: projectId, bulk: true },
+      })));
+    }
+    return rows.length;
   });
 }
 

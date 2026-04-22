@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Checkbox } from "@/components/ui/checkbox";
+import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { LaborDialog } from "./labor-dialog";
 import { CsvImportDialog } from "./csv-import-dialog";
-import { deleteLaborAction, importLaborCsvAction } from "./actions";
+import { deleteLaborAction, importLaborCsvAction, bulkDeleteLaborAction } from "./actions";
 import type { LaborRow } from "@/lib/validation/labor";
 import { centsToSgd } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
@@ -48,6 +50,23 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
     });
   }
 
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  React.useEffect(() => setSelected(new Set()), [props.initialRows]);
+  function toggleRow(id: string) {
+    setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }
+  function toggleAll() {
+    setSelected((s) => s.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)));
+  }
+  const allChecked = rows.length > 0 && selected.size === rows.length;
+  const someChecked = selected.size > 0 && selected.size < rows.length;
+
+  async function bulkDelete() {
+    const res = await bulkDeleteLaborAction(Array.from(selected));
+    if (!res.ok) toast.error("Bulk delete failed", { description: res.details ?? res.error });
+    else { toast.success(`Deleted ${res.affected} labor rate${res.affected === 1 ? "" : "s"}`); setSelected(new Set()); router.refresh(); }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
@@ -66,6 +85,13 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10">
+                <Checkbox
+                  checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                  onCheckedChange={toggleAll}
+                  aria-label="Select all labor rates on this page"
+                />
+              </TableHead>
               <TableHead>Trade</TableHead>
               <TableHead className="text-right">Rate (SGD)</TableHead>
               <TableHead>Unit</TableHead>
@@ -75,7 +101,7 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="py-0">
+                <TableCell colSpan={5} className="py-0">
                   <EmptyState
                     icon={Hammer}
                     title="No labor rates yet"
@@ -91,7 +117,10 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
               </TableRow>
             )}
             {rows.map((r) => (
-              <TableRow key={r.id} className={pending ? "opacity-60" : undefined}>
+              <TableRow key={r.id} className={pending ? "opacity-60" : undefined} data-state={selected.has(r.id) ? "selected" : undefined}>
+                <TableCell>
+                  <Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggleRow(r.id)} aria-label={`Select ${r.trade}`} />
+                </TableCell>
                 <TableCell className="capitalize">{r.trade}</TableCell>
                 <TableCell className="text-right">{centsToSgd(r.rateCents)}</TableCell>
                 <TableCell>{r.unit}</TableCell>
@@ -171,6 +200,13 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
           }}
         />
       )}
+      <BulkActionsBar
+        selectedCount={selected.size}
+        entityLabelSingular="labor rate"
+        entityLabelPlural="labor rates"
+        onClear={() => setSelected(new Set())}
+        onConfirmDelete={bulkDelete}
+      />
     </div>
   );
 }

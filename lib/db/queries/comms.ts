@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { commsMessages, clientPortalEvents, quotes, clients } from "@/lib/db/schema";
 
@@ -83,6 +83,46 @@ export async function updateCommStatus(firmId: string, id: string, status: "queu
       status, sentAt: status === "sent" || status === "delivered" ? new Date() : undefined,
       updatedAt: new Date(),
     }).where(eq(commsMessages.id, id));
+  });
+}
+
+/**
+ * Bulk mark-read: sets status='read' on up to 100 inbound messages at once.
+ * Only applies to inbound rows (outbound status is workflow state and must
+ * be transitioned explicitly).
+ */
+export async function bulkMarkCommsRead(firmId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const rows = await tx.update(commsMessages)
+      .set({ status: "read", updatedAt: new Date() })
+      .where(and(inArray(commsMessages.id, ids), eq(commsMessages.direction, "inbound")))
+      .returning({ id: commsMessages.id });
+    return rows.length;
+  });
+}
+
+/**
+ * Bulk status transition for OUTBOUND messages only. Useful for marking a
+ * batch of queued outbound as sent/failed without hitting delivery-side
+ * infrastructure yet.
+ */
+export async function bulkUpdateOutboundCommsStatus(
+  firmId: string,
+  ids: string[],
+  status: "queued" | "sent" | "failed" | "delivered",
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const rows = await tx.update(commsMessages)
+      .set({
+        status,
+        sentAt: status === "sent" || status === "delivered" ? new Date() : undefined,
+        updatedAt: new Date(),
+      })
+      .where(and(inArray(commsMessages.id, ids), eq(commsMessages.direction, "outbound")))
+      .returning({ id: commsMessages.id });
+    return rows.length;
   });
 }
 

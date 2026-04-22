@@ -9,7 +9,9 @@ import {
 } from "@/lib/validation/document";
 import {
   uploadDocument, updateExtractedData, routeDocument, softDeleteDocument,
+  softDeleteDocumentsBulk, bulkRouteDocumentsToProject,
 } from "@/lib/db/queries/documents";
+import { parseBulkIds, type BulkActionRes } from "@/lib/validation/bulk";
 
 async function session() {
   const s = await getDevSession();
@@ -69,4 +71,23 @@ export async function softDeleteDocumentAction(id: string) {
   await softDeleteDocument(s.firmId, id, s.userId);
   revalidatePath("/dashboard/documents");
   return { ok: true as const };
+}
+
+export async function bulkSoftDeleteDocumentsAction(ids: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  const affected = await softDeleteDocumentsBulk(s.firmId, parsed.ids, s.userId);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const, affected };
+}
+
+export async function bulkRouteDocumentsAction(ids: unknown, projectId: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  const pid = z.string().uuid().parse(projectId);
+  const affected = await bulkRouteDocumentsToProject(s.firmId, parsed.ids, pid);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const, affected };
 }

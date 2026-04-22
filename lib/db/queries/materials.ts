@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, lt, sql as dsql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, lt, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { materialItems } from "@/lib/db/schema";
 import type { MaterialInput, MaterialRow } from "@/lib/validation/material";
@@ -124,6 +124,41 @@ export async function deleteMaterial(firmId: string, id: string): Promise<boolea
   return withFirm(firmId, async (tx) => {
     const res = await tx.delete(materialItems).where(eq(materialItems.id, id)).returning({ id: materialItems.id });
     return res.length > 0;
+  });
+}
+
+/**
+ * Delete up to 100 materials in a single tx. RLS enforces firm ownership —
+ * IDs belonging to another firm simply don't match the query. Returns the
+ * count actually deleted.
+ */
+export async function deleteMaterialsBulk(firmId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const res = await tx.delete(materialItems).where(inArray(materialItems.id, ids)).returning({ id: materialItems.id });
+    return res.length;
+  });
+}
+
+export async function bulkUpdateMaterialHdbApproved(firmId: string, ids: string[], hdbApproved: boolean): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const res = await tx.update(materialItems)
+      .set({ hdbApproved, updatedAt: new Date() })
+      .where(inArray(materialItems.id, ids))
+      .returning({ id: materialItems.id });
+    return res.length;
+  });
+}
+
+export async function bulkUpdateMaterialCategory(firmId: string, ids: string[], category: string): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const res = await tx.update(materialItems)
+      .set({ category, updatedAt: new Date() })
+      .where(inArray(materialItems.id, ids))
+      .returning({ id: materialItems.id });
+    return res.length;
   });
 }
 

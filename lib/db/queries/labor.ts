@@ -1,4 +1,4 @@
-import { and, desc, eq, sql as dsql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { laborRates } from "@/lib/db/schema";
 import type { LaborInput, LaborRow } from "@/lib/validation/labor";
@@ -73,6 +73,14 @@ export async function deleteLabor(firmId: string, id: string): Promise<boolean> 
   return withFirm(firmId, async (tx) => {
     const res = await tx.delete(laborRates).where(eq(laborRates.id, id)).returning({ id: laborRates.id });
     return res.length > 0;
+  });
+}
+
+export async function deleteLaborBulk(firmId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const res = await tx.delete(laborRates).where(inArray(laborRates.id, ids)).returning({ id: laborRates.id });
+    return res.length;
   });
 }
 

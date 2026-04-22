@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listComms } from "@/lib/db/queries/comms";
 import { MessageSquare } from "lucide-react";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { CommsTableClient } from "./table-client";
 
 export default async function CommsPage({ searchParams }: { searchParams: Promise<{ direction?: string; channel?: string; q?: string }> }) {
   const s = await getDevSession();
@@ -51,27 +51,7 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
           />
         </div>
       ) : (
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Client</TableHead><TableHead>Dir</TableHead><TableHead>Channel</TableHead><TableHead>Subject / preview</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="text-xs text-muted-foreground">{new Date(r.createdAt).toLocaleString()}</TableCell>
-                <TableCell>{r.clientName ?? "—"}</TableCell>
-                <TableCell>{r.direction}</TableCell>
-                <TableCell>{r.channel}</TableCell>
-                <TableCell className="max-w-md truncate">
-                  <Link href={`/dashboard/comms/${r.id}`} className="underline">
-                    {r.subject ?? r.body.slice(0, 120)}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-xs">{r.status}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+        <CommsTableClient rows={rows} />
       )}
     </div>
   );

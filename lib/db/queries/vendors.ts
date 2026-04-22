@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql as dsql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { vendors } from "@/lib/db/schema";
 import type { VendorInput, VendorRow } from "@/lib/validation/vendor";
@@ -129,6 +129,14 @@ export async function deleteVendor(firmId: string, id: string): Promise<boolean>
   return withFirm(firmId, async (tx) => {
     const res = await tx.delete(vendors).where(eq(vendors.id, id)).returning({ id: vendors.id });
     return res.length > 0;
+  });
+}
+
+export async function deleteVendorsBulk(firmId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  return withFirm(firmId, async (tx) => {
+    const res = await tx.delete(vendors).where(inArray(vendors.id, ids)).returning({ id: vendors.id });
+    return res.length;
   });
 }
 

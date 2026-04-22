@@ -9,14 +9,20 @@ import {
   createMaterial,
   createMaterialsBulk,
   deleteMaterial,
+  deleteMaterialsBulk,
+  bulkUpdateMaterialHdbApproved,
+  bulkUpdateMaterialCategory,
   updateMaterial,
 } from "@/lib/db/queries/materials";
 import {
   createLabor,
   createLaborBulk,
   deleteLabor,
+  deleteLaborBulk,
   updateLabor,
 } from "@/lib/db/queries/labor";
+import { parseBulkIds, type BulkActionRes, bulkFkOrDbError } from "@/lib/validation/bulk";
+import { MATERIAL_CATEGORIES } from "@/lib/validation/material";
 import { parseMaterialsCsv } from "@/lib/csv/materials";
 import { parseLaborCsv } from "@/lib/csv/labor";
 
@@ -95,4 +101,48 @@ export async function importLaborCsvAction(text: string) {
   const imported = await createLaborBulk(s.firmId, rows);
   revalidatePath("/dashboard/library");
   return { ok: true as const, imported, errors: [] };
+}
+
+// ─── Bulk actions (max 100 IDs per call, single tx) ────────────────────────
+
+export async function bulkDeleteMaterialsAction(ids: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  try {
+    const affected = await deleteMaterialsBulk(s.firmId, parsed.ids);
+    revalidatePath("/dashboard/library");
+    return { ok: true as const, affected };
+  } catch (e) { return bulkFkOrDbError(e); }
+}
+
+export async function bulkSetMaterialsHdbAction(ids: unknown, hdbApproved: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  const flag = z.boolean().parse(hdbApproved);
+  const affected = await bulkUpdateMaterialHdbApproved(s.firmId, parsed.ids, flag);
+  revalidatePath("/dashboard/library");
+  return { ok: true as const, affected };
+}
+
+export async function bulkSetMaterialsCategoryAction(ids: unknown, category: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  const cat = z.enum(MATERIAL_CATEGORIES as unknown as [string, ...string[]]).parse(category);
+  const affected = await bulkUpdateMaterialCategory(s.firmId, parsed.ids, cat);
+  revalidatePath("/dashboard/library");
+  return { ok: true as const, affected };
+}
+
+export async function bulkDeleteLaborAction(ids: unknown): Promise<BulkActionRes> {
+  const s = await session();
+  const parsed = parseBulkIds(ids);
+  if (!parsed.ok) return { ok: false as const, error: parsed.error, details: parsed.details };
+  try {
+    const affected = await deleteLaborBulk(s.firmId, parsed.ids);
+    revalidatePath("/dashboard/library");
+    return { ok: true as const, affected };
+  } catch (e) { return bulkFkOrDbError(e); }
 }

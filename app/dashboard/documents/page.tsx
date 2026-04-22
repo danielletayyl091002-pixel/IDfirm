@@ -3,10 +3,9 @@ import { redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listDocuments } from "@/lib/db/queries/documents";
 import { FileText } from "lucide-react";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { DocumentRowActions } from "./row-actions";
+import { DocumentsTableClient } from "./table-client";
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ showDeleted?: string }> }) {
   const s = await getDevSession();
@@ -38,43 +37,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           />
         </div>
       ) : (
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Received</TableHead>
-              <TableHead>Filename</TableHead>
-              <TableHead>Channel</TableHead>
-              <TableHead>Doc type</TableHead>
-              <TableHead>Routing</TableHead>
-              <TableHead>Association</TableHead>
-              <TableHead className="w-24 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => {
-              const docType = (r.classifierResult as Record<string, unknown>)?.doc_type ?? "—";
-              const assoc = r.associatedProjectId ? "project"
-                : r.associatedVendorId ? "vendor"
-                : r.associatedClientId ? "client"
-                : r.associatedQuoteId ? "quote"
-                : r.associatedSupplierInvoiceId ? "supplier_invoice"
-                : "—";
-              return (
-                <TableRow key={r.id} className={r.deletedAt ? "opacity-50" : undefined}>
-                  <TableCell className="text-xs text-muted-foreground">{new Date(r.receivedAt).toLocaleString()}</TableCell>
-                  <TableCell className="font-mono text-xs">{r.originalFilename ?? "—"}</TableCell>
-                  <TableCell>{r.sourceChannel}</TableCell>
-                  <TableCell>{String(docType)}</TableCell>
-                  <TableCell>{r.routingStatus}{r.deletedAt ? " (deleted)" : ""}</TableCell>
-                  <TableCell className="text-xs">{assoc}</TableCell>
-                  <TableCell className="text-right"><DocumentRowActions id={r.id} deleted={Boolean(r.deletedAt)} /></TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+        <DocumentsTableClient rows={rows} />
       )}
     </div>
   );

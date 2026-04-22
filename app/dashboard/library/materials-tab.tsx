@@ -9,8 +9,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Checkbox } from "@/components/ui/checkbox";
 import { MaterialDialog } from "./material-dialog";
 import { CsvImportDialog } from "./csv-import-dialog";
+import { MaterialsBulkBar } from "./materials-bulk-bar";
 import { deleteMaterialAction, importMaterialsCsvAction } from "./actions";
 import type { MaterialRow } from "@/lib/validation/material";
 import { MATERIAL_CATEGORIES } from "@/lib/validation/material";
@@ -69,6 +71,27 @@ export function MaterialsTab(props: {
     });
   }
 
+  // ─── Bulk selection state (page-scoped; resets on page change) ────────
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  React.useEffect(() => setSelected(new Set()), [props.initialRows]);
+
+  function toggleRow(id: string) {
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+  }
+  function toggleAll() {
+    setSelected((s) => s.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)));
+  }
+  const allChecked = rows.length > 0 && selected.size === rows.length;
+  const someChecked = selected.size > 0 && selected.size < rows.length;
+
+  // Bulk action handlers live in materials-bulk-bar.tsx to keep this file
+  // under the 300-line cap; it receives the selection set and clears it
+  // after each successful batch.
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -116,6 +139,13 @@ export function MaterialsTab(props: {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-10">
+                <Checkbox
+                  checked={allChecked ? true : someChecked ? "indeterminate" : false}
+                  onCheckedChange={toggleAll}
+                  aria-label="Select all materials on this page"
+                />
+              </TableHead>
               <TableHead>Category</TableHead>
               <TableHead>SKU</TableHead>
               <TableHead>Description</TableHead>
@@ -130,7 +160,7 @@ export function MaterialsTab(props: {
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="py-0">
+                <TableCell colSpan={10} className="py-0">
                   <EmptyState
                     icon={Boxes}
                     title={props.initialSearch || props.initialCategory ? "No materials match these filters" : "No materials yet"}
@@ -148,7 +178,14 @@ export function MaterialsTab(props: {
               </TableRow>
             )}
             {rows.map((r) => (
-              <TableRow key={r.id} className={pending ? "opacity-60" : undefined}>
+              <TableRow key={r.id} className={pending ? "opacity-60" : undefined} data-state={selected.has(r.id) ? "selected" : undefined}>
+                <TableCell>
+                  <Checkbox
+                    checked={selected.has(r.id)}
+                    onCheckedChange={() => toggleRow(r.id)}
+                    aria-label={`Select ${r.description}`}
+                  />
+                </TableCell>
                 <TableCell>{r.category}</TableCell>
                 <TableCell className="font-mono text-xs">{r.sku ?? "—"}</TableCell>
                 <TableCell className="max-w-sm truncate">{r.description}</TableCell>
@@ -233,6 +270,8 @@ export function MaterialsTab(props: {
           }}
         />
       )}
+
+      <MaterialsBulkBar selected={selected} onClear={() => setSelected(new Set())} />
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { BulkActionsBar } from "@/components/ui/bulk-actions-bar";
 import { toast } from "@/components/ui/sonner";
 import { Loader2, Pencil, Plus, Trash2, Store } from "lucide-react";
 import type { VendorRow } from "@/lib/validation/vendor";
-import { createVendorAction, updateVendorAction, deleteVendorAction } from "./actions";
+import { createVendorAction, updateVendorAction, deleteVendorAction, bulkDeleteVendorsAction } from "./actions";
 
 type FormV = {
   name: string; uen: string; gstRegistered: boolean;
@@ -71,15 +71,18 @@ export function VendorsClient({
 
   async function handleBulkDelete() {
     const ids = Array.from(selected);
-    const results = await Promise.allSettled(ids.map((id) => deleteVendorAction(id)));
-    let ok = 0, fail = 0;
-    for (const r of results) {
-      if (r.status === "fulfilled" && r.value.ok) ok++; else fail++;
+    const res = await bulkDeleteVendorsAction(ids);
+    if (!res.ok) {
+      toast.error("Bulk delete failed", { description: res.details ?? res.error });
+      return;
     }
-    if (ok > 0) setRows((r) => r.filter((x) => !selected.has(x.id)));
+    if (res.affected > 0) setRows((r) => r.filter((x) => !selected.has(x.id)));
     setSelected(new Set());
-    if (fail > 0) toast.error(`Deleted ${ok}, failed ${fail}`, { description: "Some rows may be referenced by POs or invoices." });
-    else toast.success(`Deleted ${ok} vendor${ok === 1 ? "" : "s"}`);
+    if (res.affected < ids.length) {
+      toast.warning(`Deleted ${res.affected} of ${ids.length}`, { description: "Some rows may be referenced by POs or invoices (blocked by FK)." });
+    } else {
+      toast.success(`Deleted ${res.affected} vendor${res.affected === 1 ? "" : "s"}`);
+    }
     router.refresh();
   }
 
