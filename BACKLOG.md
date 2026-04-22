@@ -52,3 +52,26 @@ Two filters for any new item added here:
 - Line-level GRN ↔ PO ↔ invoice mapping. Current 3-way match matches invoice-line → PO-line only; receipt side is aggregate.
 - Real signed URLs via Supabase Storage — replace the /api/documents/download proxy used in Phase 2 disk storage.
 - Promote audit checks 8 + 9 (agent stubs tested, firm-scoped route uses withFirm) from DEFERRED to PASS/FAIL.
+
+## Captured From External Reviews (not active work)
+
+### From VA service infographic review, 2026-04-21
+
+Features identified as generic back-office capabilities. Mapped against built status. Two items are real Phase 3 candidates IF pilot firm requests:
+
+- Calendar Management — Google Calendar OAuth, meeting scheduler on lead detail, auto-reminders for qualification flow. Phase 3. Depends on real auth.
+- Email Management — IMAP ingestion to Comms Center, email classifier agent auto-tagging to projects/leads. Phase 3. Depends on WhatsApp Business API unified-inbox strategy.
+
+Rejected:
+- Social Media Assistance — not relevant for ID firm back-office (B2B services, not consumer brand).
+
+Already built (no action):
+- Data Entry (library, leads, vendors CRUD)
+- CRM (leads, clients, portal events, follow-ups via comms)
+- Invoice & Billing (full lifecycle, SG-compliant)
+- Reporting (5 reports live)
+
+Already partial:
+- Client Communication (Comms Center manual; real email/WhatsApp = Phase 3)
+- Document Preparation (quotes/contracts/invoices/POs/GRNs auto-PDFed; meeting notes = Phase 3 if needed)
+- File Organization (documents table + storage; Google Drive/Dropbox = Phase 3 if needed)
