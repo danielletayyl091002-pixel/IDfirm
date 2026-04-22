@@ -8,8 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/sonner";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { VendorRow } from "@/lib/validation/vendor";
 import { createVendorAction, updateVendorAction, deleteVendorAction } from "./actions";
 
@@ -31,13 +32,10 @@ export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
   const [creating, setCreating] = React.useState(false);
   const [editing, setEditing] = React.useState<VendorRow | null>(null);
 
-  function handleDelete(id: string) {
-    if (!confirm("Delete vendor?")) return;
-    start(async () => {
-      const res = await deleteVendorAction(id);
-      if (res.ok) { toast.success("Vendor deleted"); setRows((r) => r.filter((x) => x.id !== id)); router.refresh(); }
-      else toast.error("Delete failed");
-    });
+  async function handleDelete(id: string) {
+    const res = await deleteVendorAction(id);
+    if (res.ok) { toast.success("Vendor deleted"); setRows((r) => r.filter((x) => x.id !== id)); router.refresh(); }
+    else toast.error("Delete failed");
   }
 
   return (
@@ -74,8 +72,15 @@ export function VendorsClient({ initialRows }: { initialRows: VendorRow[] }) {
                 <TableCell>{r.paymentTermsDays}d</TableCell>
                 <TableCell className="text-xs">{r.contactEmail ?? "—"}</TableCell>
                 <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => handleDelete(r.id)}><Trash2 className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label="Edit vendor" onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></Button>
+                  <ConfirmDialog
+                    trigger={<Button size="icon" variant="ghost" aria-label="Delete vendor"><Trash2 className="h-4 w-4" /></Button>}
+                    title={`Delete ${r.name}?`}
+                    description="This cannot be undone. Existing POs and invoices referencing this vendor will keep their stored copy of the vendor name."
+                    confirmLabel="Delete"
+                    destructive
+                    onConfirm={() => handleDelete(r.id)}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -137,7 +142,10 @@ function VendorDialog(props: { mode: "create" | "edit"; initial: FormV; rowId: s
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => props.onClose()}>Cancel</Button>
-          <Button onClick={submit} disabled={pending || !v.name.trim()}>{pending ? "Saving…" : "Save"}</Button>
+          <Button onClick={submit} disabled={pending || !v.name.trim()}>
+            {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {pending ? "Saving…" : "Save"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

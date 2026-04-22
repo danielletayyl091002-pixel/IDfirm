@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LaborDialog } from "./labor-dialog";
 import { CsvImportDialog } from "./csv-import-dialog";
 import { deleteLaborAction, importLaborCsvAction } from "./actions";
@@ -33,14 +34,16 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
   const [creating, setCreating] = React.useState(false);
   const [importing, setImporting] = React.useState(false);
 
-  function handleDelete(id: string) {
-    if (!confirm("Delete this labor rate?")) return;
-    startTransition(async () => {
-      updateOptimistic({ type: "delete", id });
-      const res = await deleteLaborAction(id);
-      if (!res.ok) toast.error("Delete failed", { description: "RLS denied or row missing. UI reverted." });
-      else toast.success("Labor rate deleted");
-      router.refresh();
+  async function handleDelete(id: string) {
+    await new Promise<void>((resolve) => {
+      startTransition(async () => {
+        updateOptimistic({ type: "delete", id });
+        const res = await deleteLaborAction(id);
+        if (!res.ok) toast.error("Delete failed", { description: "RLS denied or row missing. UI reverted." });
+        else toast.success("Labor rate deleted");
+        router.refresh();
+        resolve();
+      });
     });
   }
 
@@ -82,12 +85,17 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
                 <TableCell className="text-right">{centsToSgd(r.rateCents)}</TableCell>
                 <TableCell>{r.unit}</TableCell>
                 <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" onClick={() => setEditing(r)}>
+                  <Button size="icon" variant="ghost" aria-label="Edit labor rate" onClick={() => setEditing(r)}>
                     <Pencil className="h-4 w-4" />
                   </Button>
-                  <Button size="icon" variant="ghost" onClick={() => handleDelete(r.id)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <ConfirmDialog
+                    trigger={<Button size="icon" variant="ghost" aria-label="Delete labor rate"><Trash2 className="h-4 w-4" /></Button>}
+                    title={`Delete ${r.trade} rate?`}
+                    description="This cannot be undone. Line items on existing quotes keep their stored copy."
+                    confirmLabel="Delete"
+                    destructive
+                    onConfirm={() => handleDelete(r.id)}
+                  />
                 </TableCell>
               </TableRow>
             ))}

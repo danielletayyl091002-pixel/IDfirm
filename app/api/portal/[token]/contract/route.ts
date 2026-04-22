@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRate } from "@/lib/rate-limit";
 import { getQuoteByToken } from "@/lib/db/queries/portal";
 import { withFirm } from "@/lib/db/client";
 import { contracts, firmContractTemplates, firms as firmsT, projects as projectsT, clients as clientsT, leads as leadsT, quotes as quotesT } from "@/lib/db/schema";
@@ -8,6 +9,15 @@ import { renderContractBuffer } from "@/lib/pdf/contract";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  // Rate limit: 30 contract PDF fetches per hour per token. Cheap to generate
+  // but we don't want a broken client fetching it in a tight loop.
+  const rate = checkRate(`portal:contract:${token}`, 30, 60 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "rate_limited" }, {
+      status: 429,
+      headers: { "retry-after": String(Math.ceil(rate.retryAfterMs / 1000)) },
+    });
+  }
   const view = await getQuoteByToken(token);
   if (!view.ok) {
     const code = view.code === "expired" ? 410 : view.code === "not_viewable" ? 409 : 404;

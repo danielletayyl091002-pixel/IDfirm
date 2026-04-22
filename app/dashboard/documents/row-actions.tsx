@@ -5,21 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/sonner";
 import { softDeleteDocumentAction } from "./actions";
 
 export function DocumentRowActions({ id, deleted }: { id: string; deleted: boolean }) {
   const router = useRouter();
-  const [pending, start] = React.useTransition();
 
-  function handleDelete() {
-    if (deleted) return;
-    if (!confirm("Delete this document? It will be soft-deleted and hidden from the default list.")) return;
-    start(async () => {
-      const res = await softDeleteDocumentAction(id);
-      if (res.ok) { toast.success("Document deleted"); router.refresh(); }
-      else toast.error("Failed to delete document");
-    });
+  async function handleDelete() {
+    const res = await softDeleteDocumentAction(id);
+    if (res.ok) { toast.success("Document deleted"); router.refresh(); }
+    else toast.error("Failed to delete document");
   }
 
   return (
@@ -29,15 +25,19 @@ export function DocumentRowActions({ id, deleted }: { id: string; deleted: boole
           <Eye className="h-4 w-4" />
         </Button>
       </Link>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label="Delete document"
-        disabled={deleted || pending}
-        onClick={handleDelete}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
+      <ConfirmDialog
+        trigger={
+          <Button size="icon" variant="ghost" aria-label="Delete document" disabled={deleted}>
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        }
+        title="Delete document?"
+        description="The document will be soft-deleted and hidden from the default list. This cannot be undone from the UI."
+        confirmLabel="Delete"
+        destructive
+        disabled={deleted}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

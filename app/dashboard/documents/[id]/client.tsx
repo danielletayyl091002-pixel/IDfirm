@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Loader2 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { updateExtractedDataAction, routeDocumentAction, softDeleteDocumentAction } from "../actions";
 
@@ -74,13 +76,10 @@ export function DocDetailClient(p: Props) {
     });
   }
 
-  function doDelete() {
-    if (!confirm("Soft-delete this document?")) return;
-    start(async () => {
-      await softDeleteDocumentAction(p.id);
-      toast.success("Deleted");
-      router.push("/dashboard/documents");
-    });
+  async function doDelete() {
+    await softDeleteDocumentAction(p.id);
+    toast.success("Deleted");
+    router.push("/dashboard/documents");
   }
 
   return (
@@ -97,7 +96,10 @@ export function DocDetailClient(p: Props) {
           <h2 className="mb-2 text-sm font-semibold uppercase text-muted-foreground">Extracted data ({p.extractedDataSource})</h2>
           <textarea value={jsonText} onChange={(e) => setJsonText(e.target.value)} rows={10}
                     className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs" />
-          <Button size="sm" onClick={saveJson} disabled={pending}>Save JSON</Button>
+          <Button size="sm" onClick={saveJson} disabled={pending}>
+            {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save JSON
+          </Button>
         </div>
 
         <div className="rounded-lg border bg-card p-4 space-y-3">
@@ -116,13 +118,26 @@ export function DocDetailClient(p: Props) {
           {assocKind !== "none" && (
             <div><Label>{assocKind} id</Label><Input value={assocId} onChange={(e) => setAssocId(e.target.value)} /></div>
           )}
-          <Button size="sm" onClick={saveRouting} disabled={pending}>Save routing</Button>
+          <Button size="sm" onClick={saveRouting} disabled={pending}>
+            {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Save routing
+          </Button>
         </div>
 
         <div className="rounded-lg border border-destructive/40 bg-card p-4">
-          <Button variant="destructive" onClick={doDelete} disabled={pending || p.deleted}>
-            {p.deleted ? "Already deleted" : "Soft-delete document"}
-          </Button>
+          <ConfirmDialog
+            trigger={
+              <Button variant="destructive" disabled={p.deleted}>
+                {p.deleted ? "Already deleted" : "Soft-delete document"}
+              </Button>
+            }
+            title="Soft-delete this document?"
+            description="The document will be hidden from the default list. This cannot be undone from the UI."
+            confirmLabel="Delete"
+            destructive
+            disabled={p.deleted}
+            onConfirm={doDelete}
+          />
         </div>
       </section>
     </div>
