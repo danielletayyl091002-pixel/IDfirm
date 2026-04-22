@@ -29,7 +29,7 @@ export default async function ReportsLanding() {
       <h1 className="text-2xl font-semibold">Reports</h1>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {CARDS.map((c) => (
-          <Link key={c.key} href={`/dashboard/reports/${c.key.replace(/_/g, "-")}`} className="block rounded-lg border bg-card p-5 shadow-sm hover:border-foreground/20">
+          <Link key={c.key} href={(`/dashboard/reports/${c.key.replace(/_/g, "-")}`) as never} className="block rounded-lg border bg-card p-5 shadow-sm hover:border-foreground/20">
             <div className="text-sm font-semibold">{c.title}</div>
             <p className="mt-1 text-xs text-muted-foreground">{c.desc}</p>
             <span className="mt-3 inline-block text-xs underline">Run report →</span>

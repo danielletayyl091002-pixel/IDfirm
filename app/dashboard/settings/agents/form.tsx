@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
-import { WORKFLOW_INFO, type WorkflowKey, WORKFLOW_KEYS } from "@/lib/config/agent-mode";
+import { WORKFLOW_INFO, type WorkflowKey, WORKFLOW_KEYS } from "@/lib/config/workflow-keys";
 import { toggleAgentModeAction } from "../actions";
 
 export function AgentsForm({

@@ -26,7 +26,10 @@ export function NewGrnForm({ pos, initialPoId, initialLines }: { pos: PO[]; init
     if (!poId) return;
     // Navigate to include poId so server reloads the lines.
     const url = new URL(window.location.href);
-    if (url.searchParams.get("poId") !== poId) { url.searchParams.set("poId", poId); router.replace(url.pathname + "?" + url.searchParams.toString()); }
+    if (url.searchParams.get("poId") !== poId) {
+      url.searchParams.set("poId", poId);
+      router.replace((url.pathname + "?" + url.searchParams.toString()) as never);
+    }
   }, [poId, router]);
 
   function submit() {

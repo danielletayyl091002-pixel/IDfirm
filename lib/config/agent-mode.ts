@@ -1,35 +1,17 @@
 /**
- * Per-firm, per-workflow agent-mode toggle. Default is 'manual' for every
- * workflow. Flipping to 'agent' only takes effect when the relevant API
- * key is present in .env — isAgentEnabled() gates on both.
+ * SERVER-ONLY agent-mode helpers. Reads/writes firms.agent_modes through
+ * withFirm + the shared postgres client. Do NOT import from a "use client"
+ * component — that pulls postgres into the browser bundle and breaks the
+ * build. Client components should import from ./workflow-keys instead.
  */
 
+import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { firms } from "@/lib/db/schema";
+import { WORKFLOW_KEYS, type WorkflowKey } from "./workflow-keys";
 
-export const WORKFLOW_KEYS = [
-  "quotation",
-  "contract",
-  "procurement",
-  "document_ingestion",
-  "reporting",
-  "client_comms",
-  "lead_qualification",
-  "variation",
-] as const;
-export type WorkflowKey = (typeof WORKFLOW_KEYS)[number];
-
-export const WORKFLOW_INFO: Record<WorkflowKey, { name: string; manual: string; agent: string }> = {
-  quotation:          { name: "Quotation drafting",        manual: "Designer drafts line items by picking from the library.", agent: "Claude drafts from qualified-lead scope; designer reviews." },
-  contract:           { name: "Contract generation",       manual: "Deterministic template substitution.",                    agent: "(Phase 3) Claude personalises clauses." },
-  procurement:        { name: "Purchase-order drafting",   manual: "Designer picks line items from quote / library.",         agent: "(Stub) Suggests vendor + pre-fills PO." },
-  document_ingestion: { name: "Document classifier",       manual: "Designer picks doc type and enters fields.",               agent: "(Stub) Auto-classifies + extracts fields." },
-  reporting:          { name: "Reporting & insights",      manual: "Deterministic SQL aggregations + CSV export.",             agent: "(Phase 3) NL Q&A over reports." },
-  client_comms:       { name: "Client update composer",    manual: "Designer writes the message body.",                        agent: "(Stub) Drafts from recent events." },
-  lead_qualification: { name: "Lead qualification scoring", manual: "Designer moves lead new → qualified manually.",           agent: "(Stub) Classifies hot/warm/cold." },
-  variation:          { name: "Variation-order drafting",  manual: "Designer edits line items manually.",                      agent: "(Phase 3) Claude drafts from change request." },
-};
+export { WORKFLOW_KEYS, WORKFLOW_INFO, type WorkflowKey } from "./workflow-keys";
 
 type ModeMap = Partial<Record<WorkflowKey, "manual" | "agent">>;
 
