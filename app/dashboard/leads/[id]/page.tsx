@@ -2,6 +2,13 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getLead, listFirmUsers } from "@/lib/db/queries/leads";
+import { listForEntity as listNotesForEntity } from "@/lib/db/queries/notes";
+import { listForEntity as listTasksForEntity } from "@/lib/db/queries/tasks";
+import { listTagsForEntity, listFirmTags } from "@/lib/db/queries/tags";
+import { NotesPanel } from "@/components/notes/notes-panel";
+import { TasksPanel } from "@/components/tasks/tasks-panel";
+import { EntityTagsDisplay } from "@/components/tags/entity-tags-display";
+import { ContentCard, ContentCardHeader, ContentCardBody } from "@/components/layout/content-card";
 import { LeadActions } from "./lead-actions";
 
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -14,6 +21,14 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
     listFirmUsers(session.firmId),
   ]);
   if (!lead) notFound();
+
+  const [notes, tasks, currentTags, firmTags] = await Promise.all([
+    listNotesForEntity(session.firmId, "lead", id),
+    listTasksForEntity(session.firmId, "lead", id),
+    listTagsForEntity(session.firmId, "lead", id),
+    listFirmTags(session.firmId),
+  ]);
+  const userOptions = firmUsers.map((u) => ({ id: u.id, name: u.name }));
 
   return (
     <div className="space-y-6">
@@ -50,6 +65,23 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           {JSON.stringify(lead.rawInput, null, 2)}
         </pre>
       </Card>
+
+      <EntityTagsDisplay entityType="lead" entityId={id} currentTags={currentTags} availableTags={firmTags} />
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <ContentCard>
+          <ContentCardHeader title="Tasks" subtitle={`${tasks.filter((t) => t.status === "pending" || t.status === "in_progress").length} open`} />
+          <ContentCardBody>
+            <TasksPanel entityType="lead" entityId={id} initialTasks={tasks} users={userOptions} />
+          </ContentCardBody>
+        </ContentCard>
+        <ContentCard>
+          <ContentCardHeader title="Notes" subtitle={`${notes.length} note${notes.length === 1 ? "" : "s"}`} />
+          <ContentCardBody>
+            <NotesPanel entityType="lead" entityId={id} currentUserId={session.userId} initialNotes={notes} />
+          </ContentCardBody>
+        </ContentCard>
+      </div>
     </div>
   );
 }

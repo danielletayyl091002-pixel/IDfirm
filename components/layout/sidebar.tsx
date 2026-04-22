@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Boxes, Users, FileSignature, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
-  ChevronDown, ChevronRight, Info, FolderKanban,
+  ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +15,8 @@ type NavItem = {
   name: string;
   icon: React.ComponentType<{ className?: string }>;
   children?: NavItem[];
+  /** Key into the Sidebar `badges` prop — if present, renders the badge count next to the item. */
+  badgeKey?: string;
 };
 
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -22,6 +24,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: "Workspace",
     items: [
       { href: "/dashboard", name: "Dashboard", icon: LayoutDashboard },
+      { href: "/dashboard/my-tasks", name: "My tasks", icon: CheckSquare, badgeKey: "myTasks" },
       { href: "/dashboard/library", name: "Library", icon: Boxes },
       { href: "/dashboard/leads", name: "Leads", icon: Users },
       { href: "/dashboard/projects", name: "Projects", icon: FolderKanban },
@@ -54,6 +57,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
         children: [
           { href: "/dashboard/settings/firm", name: "Firm", icon: Store },
           { href: "/dashboard/settings/agents", name: "Agents", icon: LayoutDashboard },
+          { href: "/dashboard/settings/tags", name: "Tags", icon: Tags },
           { href: "/dashboard/settings/integrations", name: "Integrations", icon: Boxes },
         ],
       },
@@ -61,7 +65,14 @@ const NAV: { section: string; items: NavItem[] }[] = [
   },
 ];
 
-export function Sidebar({ footer }: { footer?: React.ReactNode }) {
+/**
+ * Badge shape. Each key corresponds to a NavItem.badgeKey. Renders as a
+ * small pill next to the item. `tone` controls the pill color — red for
+ * overdue / destructive, emerald for neutral counts.
+ */
+export type SidebarBadges = Record<string, { count: number; tone: "red" | "emerald" | "muted" } | undefined>;
+
+export function Sidebar({ footer, badges }: { footer?: React.ReactNode; badges?: SidebarBadges }) {
   const pathname = usePathname();
 
   return (
@@ -75,7 +86,7 @@ export function Sidebar({ footer }: { footer?: React.ReactNode }) {
             </div>
             <div className="space-y-0.5">
               {group.items.map((item) => (
-                <NavNode key={item.href} item={item} pathname={pathname} depth={0} />
+                <NavNode key={item.href} item={item} pathname={pathname} depth={0} badges={badges} />
               ))}
             </div>
           </div>
@@ -99,7 +110,7 @@ function BrandMark() {
   );
 }
 
-function NavNode({ item, pathname, depth }: { item: NavItem; pathname: string; depth: number }) {
+function NavNode({ item, pathname, depth, badges }: { item: NavItem; pathname: string; depth: number; badges?: SidebarBadges }) {
   const isActive = pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
   const hasChildren = Boolean(item.children?.length);
   const childActive = hasChildren && item.children!.some((c) => pathname === c.href || pathname.startsWith(c.href + "/"));
@@ -123,6 +134,17 @@ function NavNode({ item, pathname, depth }: { item: NavItem; pathname: string; d
         >
           <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground")} />
           <span className="truncate">{item.name}</span>
+          {item.badgeKey && badges?.[item.badgeKey] && badges[item.badgeKey]!.count > 0 && (
+            <span className={cn(
+              "ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
+              isActive ? "bg-primary-foreground/20 text-primary-foreground" :
+              badges[item.badgeKey]!.tone === "red" ? "bg-destructive text-destructive-foreground" :
+              badges[item.badgeKey]!.tone === "emerald" ? "bg-primary text-primary-foreground" :
+              "bg-muted text-muted-foreground",
+            )}>
+              {badges[item.badgeKey]!.count}
+            </span>
+          )}
         </Link>
         {hasChildren && (
           <button
@@ -138,7 +160,7 @@ function NavNode({ item, pathname, depth }: { item: NavItem; pathname: string; d
       {hasChildren && open && (
         <div className="mt-0.5 space-y-0.5">
           {item.children!.map((c) => (
-            <NavNode key={c.href} item={c} pathname={pathname} depth={depth + 1} />
+            <NavNode key={c.href} item={c} pathname={pathname} depth={depth + 1} badges={badges} />
           ))}
         </div>
       )}

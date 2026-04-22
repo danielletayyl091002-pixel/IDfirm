@@ -3,9 +3,10 @@ import { Menu } from "lucide-react";
 import { getDevSession, listDevUsers } from "@/lib/auth/dev-login";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Sidebar, DevOnlyChip } from "@/components/layout/sidebar";
+import { Sidebar, DevOnlyChip, type SidebarBadges } from "@/components/layout/sidebar";
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { countMyOverdue, countMyToday } from "@/lib/db/queries/tasks";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getDevSession();
@@ -13,6 +14,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const users = process.env.NODE_ENV !== "production" ? await listDevUsers() : [];
   const isDev = process.env.NODE_ENV !== "production";
+
+  // Fetch sidebar badges — overdue takes priority (red), else today count (emerald).
+  const [overdue, today] = await Promise.all([
+    countMyOverdue(session.firmId, session.userId),
+    countMyToday(session.firmId, session.userId),
+  ]);
+  const badges: SidebarBadges = {
+    myTasks: overdue > 0
+      ? { count: overdue, tone: "red" }
+      : today > 0
+        ? { count: today, tone: "emerald" }
+        : undefined,
+  };
 
   const sidebarFooter = (
     <div className="space-y-2 px-2">
@@ -50,7 +64,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <SheetContent side="left" className="w-72 p-0">
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SheetDescription className="sr-only">Main dashboard navigation</SheetDescription>
-            <Sidebar footer={sidebarFooter} />
+            <Sidebar footer={sidebarFooter} badges={badges} />
           </SheetContent>
         </Sheet>
         <span className="font-serif text-sm font-semibold">ID-Ops</span>
@@ -60,7 +74,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <div className="flex min-h-screen md:min-h-[unset]">
         {/* Desktop sidebar */}
         <div className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">
-          <Sidebar footer={sidebarFooter} />
+          <Sidebar footer={sidebarFooter} badges={badges} />
         </div>
         {/* Main content */}
         <main className="flex-1">

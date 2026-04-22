@@ -141,7 +141,9 @@ export function VendorsClient({
                       aria-label={`Select ${r.name}`}
                     />
                   </TableCell>
-                  <TableCell className="font-medium">{r.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <a href={`/dashboard/procurement/vendors/${r.id}`} className="text-primary underline-offset-2 hover:underline">{r.name}</a>
+                  </TableCell>
                   <TableCell className="font-mono text-xs">{r.uen ?? "—"}</TableCell>
                   <TableCell>{r.gstRegistered ? "✓" : "—"}</TableCell>
                   <TableCell>{r.paymentTermsDays}d</TableCell>

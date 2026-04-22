@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CalendarClock, Clock, Target, Wallet, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Clock, Target, Wallet, CheckCircle2, AlertTriangle } from "lucide-react";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getProjectWithRelations } from "@/lib/db/queries/projects";
-import { PROJECT_PHASES, PHASE_LABELS, phaseIndex, phaseProgress, type ProjectPhase } from "@/lib/project-execution/phases";
+import { PHASE_LABELS, phaseProgress, type ProjectPhase } from "@/lib/project-execution/phases";
+import { KV, LinkedSection, StatusBadge, PhaseStrip } from "./parts";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard, ContentCardHeader, ContentCardBody } from "@/components/layout/content-card";
 import { StatCard } from "@/components/layout/stat-card";
@@ -11,6 +12,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { centsToSgd } from "@/lib/utils";
 import { PhaseTransitionPanel } from "./phase-panel";
 import { MilestonesPanel } from "./milestones-panel";
+import { NotesPanel } from "@/components/notes/notes-panel";
+import { TasksPanel } from "@/components/tasks/tasks-panel";
+import { EntityTagsDisplay } from "@/components/tags/entity-tags-display";
+import { listForEntity as listNotesForEntity } from "@/lib/db/queries/notes";
+import { listForEntity as listTasksForEntity } from "@/lib/db/queries/tasks";
+import { listTagsForEntity, listFirmTags } from "@/lib/db/queries/tags";
+import { listFirmUsersBasic } from "@/lib/db/queries/projects";
 
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await getDevSession();
@@ -20,6 +28,15 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   if (!data) notFound();
 
   const { project, client, owner, supervisor, milestones, transitions, quotes, contracts, invoices, events } = data;
+
+  const [notes, tasks, currentTags, firmTags, firmUsers] = await Promise.all([
+    listNotesForEntity(s.firmId, "project", id),
+    listTasksForEntity(s.firmId, "project", id),
+    listTagsForEntity(s.firmId, "project", id),
+    listFirmTags(s.firmId),
+    listFirmUsersBasic(s.firmId),
+  ]);
+  const userOptions = firmUsers.map((u) => ({ id: u.id, name: u.name }));
 
   // Derived stats.
   const daysActive = project.startDate
@@ -48,6 +65,11 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </span>
         }
       />
+
+      {/* Tags */}
+      <div className="mb-6">
+        <EntityTagsDisplay entityType="project" entityId={id} currentTags={currentTags} availableTags={firmTags} />
+      </div>
 
       {/* Phase progress strip */}
       <ContentCard className="mb-6">
@@ -211,6 +233,20 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             </ContentCard>
           )}
 
+          <ContentCard>
+            <ContentCardHeader title="Tasks" subtitle={`${tasks.filter((t) => t.status === "pending" || t.status === "in_progress").length} open`} />
+            <ContentCardBody>
+              <TasksPanel entityType="project" entityId={id} initialTasks={tasks} users={userOptions} />
+            </ContentCardBody>
+          </ContentCard>
+
+          <ContentCard>
+            <ContentCardHeader title="Notes" subtitle={`${notes.length} note${notes.length === 1 ? "" : "s"}`} />
+            <ContentCardBody>
+              <NotesPanel entityType="project" entityId={id} currentUserId={s.userId} initialNotes={notes} />
+            </ContentCardBody>
+          </ContentCard>
+
           {events.length > 0 && (
             <ContentCard>
               <ContentCardHeader title="Activity" subtitle="Latest events" />
@@ -232,62 +268,3 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   );
 }
 
-function KV({ k, v }: { k: string; v: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-xs uppercase tracking-wider text-muted-foreground">{k}</dt>
-      <dd className="text-right">{v}</dd>
-    </div>
-  );
-}
-
-function LinkedSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-b last:border-0">
-      <div className="px-6 pb-2 pt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</div>
-      {children}
-    </section>
-  );
-}
-
-function StatusBadge({ status }: { status: "active" | "on_hold" | "completed" | "cancelled" }) {
-  const cls = ({
-    active: "bg-success/15 text-success",
-    on_hold: "bg-warning/20 text-warning-foreground",
-    completed: "bg-muted text-muted-foreground",
-    cancelled: "bg-destructive/15 text-destructive",
-  } as const)[status];
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${cls}`}>{status.replace("_", " ")}</span>;
-}
-
-/**
- * Horizontal phase progression strip — a lightweight Gantt-style visualisation.
- * Each phase is a pill; past phases filled, current outlined+filled, future
- * phases muted. Hover to see the label on mobile.
- */
-function PhaseStrip({ current }: { current: ProjectPhase }) {
-  const curI = phaseIndex(current);
-  return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
-      {PROJECT_PHASES.map((p, i) => {
-        const isPast = i < curI;
-        const isCurrent = i === curI;
-        const base = "flex-shrink-0 rounded-full px-3 py-1 text-xs font-medium tracking-tight";
-        const cls = isCurrent
-          ? "bg-primary text-primary-foreground shadow-sm"
-          : isPast
-          ? "bg-primary/20 text-primary"
-          : "bg-muted text-muted-foreground";
-        return (
-          <span key={p} className={`${base} ${cls}`} title={PHASE_LABELS[p]}>
-            {PHASE_LABELS[p]}
-          </span>
-        );
-      })}
-      <span className="ml-2 inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        <CalendarClock className="h-3 w-3" />
-        phase {curI + 1} of {PROJECT_PHASES.length}
-      </span>
-    </div>
-  );
-}

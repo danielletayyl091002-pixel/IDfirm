@@ -728,10 +728,16 @@ export const FIRM_SCOPED_TABLES = [
   "report_runs",
   "firm_contract_templates",
   "comms_messages",
+  // Phase 3
+  "project_milestones",
+  "project_phase_transitions",
+  "notes",
+  "tasks",
+  "tags",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
-export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences", "entity_tags"] as const;
 
 export const commsMessages = pgTable(
   "comms_messages",
@@ -758,3 +764,100 @@ export const commsMessages = pgTable(
 
 /** Tables with bespoke RLS policies — tested separately. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;
+
+// ─── 0013_polymorphic_foundation ──────────────────────────────────────────
+
+/**
+ * Polymorphic entity types — the set of firm-scoped entities that can have
+ * notes / tasks / tags attached. Kept in sync with the CHECK constraints in
+ * the migration. `project_milestone` is in notes + tasks but NOT tags
+ * (tags are coarser than milestones).
+ */
+export const POLY_ENTITY_TYPES = [
+  "lead", "client", "project", "quote", "contract", "invoice", "vendor",
+  "purchase_order", "goods_received_note", "supplier_invoice", "payment_run",
+  "document", "comms_message", "variation", "project_milestone",
+] as const;
+export type PolyEntityType = (typeof POLY_ENTITY_TYPES)[number];
+
+export const TAG_ENTITY_TYPES = POLY_ENTITY_TYPES.filter((t) => t !== "project_milestone") as readonly Exclude<PolyEntityType, "project_milestone">[];
+export type TagEntityType = (typeof TAG_ENTITY_TYPES)[number];
+
+export const TAG_COLORS = ["emerald", "gold", "red", "amber", "blue", "purple", "gray", "pink"] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+
+export const notes = pgTable(
+  "notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    authorUserId: uuid("author_user_id"),
+    body: text("body").notNull(),
+    pinned: boolean("pinned").notNull().default(false),
+    visibility: text("visibility").notNull().default("internal"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedByUserId: uuid("deleted_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("notes_entity_idx").on(t.firmId, t.entityType, t.entityId, t.pinned, t.createdAt),
+    index("notes_author_idx").on(t.firmId, t.authorUserId, t.createdAt),
+  ]
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    title: text("title").notNull(),
+    description: text("description"),
+    assigneeUserId: uuid("assignee_user_id"),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    dueDate: date("due_date"),
+    priority: text("priority").notNull().default("medium"),
+    status: text("status").notNull().default("pending"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedByUserId: uuid("completed_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("tasks_inbox_idx").on(t.firmId, t.assigneeUserId, t.status, t.dueDate),
+    index("tasks_entity_idx").on(t.firmId, t.entityType, t.entityId, t.status),
+    index("tasks_overdue_idx").on(t.firmId, t.status, t.dueDate),
+  ]
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("emerald"),
+    description: text("description"),
+    createdByUserId: uuid("created_by_user_id").notNull(),
+    ...timestamps,
+  },
+  (t) => [index("tags_firm_idx").on(t.firmId)]
+);
+
+export const entityTags = pgTable(
+  "entity_tags",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    taggedByUserId: uuid("tagged_by_user_id"),
+    taggedAt: timestamp("tagged_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("entity_tags_entity_idx").on(t.firmId, t.entityType, t.entityId),
+    index("entity_tags_tag_idx").on(t.firmId, t.tagId),
+  ]
+);
