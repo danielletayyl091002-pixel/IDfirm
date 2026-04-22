@@ -62,7 +62,7 @@ export function CommsTableClient({ rows }: { rows: Row[] }) {
 
   return (
     <>
-      <div className="rounded-md border">
+      <div className="rounded-2xl border bg-card shadow-sm">
         <Table>
           <TableHeader>
             <TableRow>

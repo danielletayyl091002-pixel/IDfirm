@@ -7,6 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState } from "@/components/ui/empty-state";
 import { SortableHeader } from "@/components/ui/sortable-header";
 import { PaginationBar } from "@/components/ui/pagination-bar";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentCard } from "@/components/layout/content-card";
 import { LeadsFilters } from "./leads-filters";
 
 const ALLOWED_SORTS: readonly LeadSort[] = ["created_at:desc", "created_at:asc", "status:asc", "status:desc"];
@@ -36,30 +38,29 @@ export default async function LeadsPage({
 
   return (
     <>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Leads</h1>
-          <p className="text-sm text-muted-foreground">
-            {session.firmName} — web intake at <code className="rounded bg-muted px-1 py-0.5 text-xs">/intake/{session.firmName.toLowerCase().replace(/\s+/g, "-")}</code>
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Leads"
+        subtitle={<>{session.firmName} — web intake at <code className="rounded bg-muted px-1 py-0.5 text-xs">/intake/{session.firmName.toLowerCase().replace(/\s+/g, "-")}</code></>}
+      />
 
       <LeadsFilters currentQ={sp.q ?? ""} currentStatus={sp.status ?? "all"} currentPropertyType={sp.propertyType ?? "all"} />
 
       {rows.length === 0 ? (
-        <div className="mt-4 rounded-md border">
-          <EmptyState
-            icon={Users}
-            title={hasFilters ? "No leads match these filters" : "No leads yet"}
-            description={hasFilters
-              ? "Try clearing the search or changing the status / property filter."
-              : "Leads arrive via the public intake form or are entered manually. Share your firm's intake URL to start collecting."}
-          />
+        <div className="mt-4">
+          <ContentCard>
+            <EmptyState
+              icon={Users}
+              title={hasFilters ? "No leads match these filters" : "No leads yet"}
+              description={hasFilters
+                ? "Try clearing the search or changing the status / property filter."
+                : "Leads arrive via the public intake form or are entered manually. Share your firm's intake URL to start collecting."}
+            />
+          </ContentCard>
         </div>
       ) : (
-        <div className="mt-4 rounded-md border">
-          <Table>
+        <div className="mt-4">
+          <ContentCard>
+            <Table>
             <TableHeader>
               <TableRow>
                 <TableHead><SortableHeader field="created_at" label="Created" /></TableHead>
@@ -90,6 +91,7 @@ export default async function LeadsPage({
               ))}
             </TableBody>
           </Table>
+          </ContentCard>
         </div>
       )}
 

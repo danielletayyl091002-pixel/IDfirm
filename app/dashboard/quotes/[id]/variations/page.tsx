@@ -8,6 +8,8 @@ import { listVariationsForQuote } from "@/lib/db/queries/variations";
 import { GitBranchPlus } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentCard } from "@/components/layout/content-card";
 import { centsToSgd } from "@/lib/utils";
 import { CreateVariationButton } from "./create-button";
 
@@ -21,26 +23,24 @@ export default async function VariationsPage({ params }: { params: Promise<{ id:
   if (parent.kind === "variation" && parent.parentQuoteId) redirect(`/dashboard/quotes/${parent.parentQuoteId}/variations`);
   const vs = await listVariationsForQuote(s.firmId, id);
   return (
-    <div className="space-y-4">
-      <Link href={`/dashboard/quotes/${id}`} className="text-xs text-muted-foreground hover:underline">← Back to quote</Link>
-      <div className="flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Variations for quote v{parent.version}</h1>
-          <p className="text-sm text-muted-foreground">{parent.status} · contract value incl. variations tracked on contract detail</p>
-        </div>
-        <CreateVariationButton parentQuoteId={id} />
-      </div>
+    <div>
+      <Link href={`/dashboard/quotes/${id}`} className="mb-2 inline-block text-xs text-muted-foreground hover:text-foreground hover:underline">← Back to quote</Link>
+      <PageHeader
+        title={`Variations for quote v${parent.version}`}
+        subtitle={`${parent.status} · contract value incl. variations tracked on contract detail`}
+        actions={<CreateVariationButton parentQuoteId={id} />}
+      />
       {vs.length === 0 ? (
-        <div className="rounded-md border">
+        <ContentCard>
           <EmptyState
             icon={GitBranchPlus}
             title="No variations yet"
             description="Create a variation order when the scope changes after the contract is signed. Accepted variations flow into the contract total."
             cta={<CreateVariationButton parentQuoteId={id} />}
           />
-        </div>
+        </ContentCard>
       ) : (
-      <div className="rounded-md border">
+      <ContentCard>
         <Table>
           <TableHeader><TableRow><TableHead>Variation</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Total</TableHead><TableHead>Accepted</TableHead></TableRow></TableHeader>
           <TableBody>
@@ -54,7 +54,7 @@ export default async function VariationsPage({ params }: { params: Promise<{ id:
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ContentCard>
       )}
     </div>
   );

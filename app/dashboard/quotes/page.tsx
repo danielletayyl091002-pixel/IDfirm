@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { SortableHeader } from "@/components/ui/sortable-header";
 import { PaginationBar } from "@/components/ui/pagination-bar";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentCard } from "@/components/layout/content-card";
 import { centsToSgd } from "@/lib/utils";
 import { GenerateQuoteButton } from "./generate-quote-button";
 
@@ -38,20 +40,18 @@ export default async function QuotesPage({
 
   return (
     <>
-      <div className="mb-6 flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Quotes</h1>
-          <p className="text-sm text-muted-foreground">{session.firmName}</p>
-        </div>
-        <GenerateQuoteButton />
-      </div>
+      <PageHeader
+        title="Quotes"
+        subtitle={session.firmName}
+        actions={<GenerateQuoteButton />}
+      />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search project name…" className="w-80" />
       </div>
 
       {rows.length === 0 ? (
-        <div className="rounded-md border">
+        <ContentCard>
           <EmptyState
             icon={FileSignature}
             title={searched ? "No quotes match that search" : "No quotes yet"}
@@ -60,9 +60,9 @@ export default async function QuotesPage({
               : "Generate a quote from a qualified lead. The drafting flow runs in manual or agent mode depending on your settings."}
             cta={!searched && <GenerateQuoteButton />}
           />
-        </div>
+        </ContentCard>
       ) : (
-        <div className="rounded-md border">
+        <ContentCard>
           <Table>
             <TableHeader>
               <TableRow>
@@ -97,7 +97,7 @@ export default async function QuotesPage({
               ))}
             </TableBody>
           </Table>
-        </div>
+        </ContentCard>
       )}
 
       {rows.length > 0 && (

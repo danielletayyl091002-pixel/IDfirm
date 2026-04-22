@@ -5,6 +5,8 @@ import { listComms } from "@/lib/db/queries/comms";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentCard } from "@/components/layout/content-card";
 import { CommsTableClient } from "./table-client";
 
 export default async function CommsPage({ searchParams }: { searchParams: Promise<{ direction?: string; channel?: string; q?: string }> }) {
@@ -17,28 +19,34 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
     search: sp.q,
   });
   return (
-    <div className="space-y-4">
-      <div className="flex items-end justify-between">
-        <div><h1 className="text-2xl font-semibold">Comms</h1><p className="text-sm text-muted-foreground">{rows.length} messages</p></div>
-        <Link href="/dashboard/comms/compose" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">Compose</Link>
-      </div>
-      <form className="flex items-end gap-2">
-        <label className="text-xs">Direction
-          <select name="direction" defaultValue={sp.direction ?? ""} className="ml-2 rounded border px-2 py-1">
+    <div>
+      <PageHeader
+        title="Comms"
+        subtitle={`${rows.length} messages across channels`}
+        actions={<Link href="/dashboard/comms/compose"><Button>Compose</Button></Link>}
+      />
+      <form className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border bg-card p-4 shadow-sm">
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="font-medium uppercase tracking-wider text-muted-foreground">Direction</span>
+          <select name="direction" defaultValue={sp.direction ?? ""} className="rounded-md border bg-background px-2 py-1 text-sm">
             <option value="">all</option><option value="inbound">inbound</option><option value="outbound">outbound</option>
           </select>
         </label>
-        <label className="text-xs">Channel
-          <select name="channel" defaultValue={sp.channel ?? ""} className="ml-2 rounded border px-2 py-1">
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="font-medium uppercase tracking-wider text-muted-foreground">Channel</span>
+          <select name="channel" defaultValue={sp.channel ?? ""} className="rounded-md border bg-background px-2 py-1 text-sm">
             <option value="">all</option>
             {["portal", "email", "whatsapp", "sms", "phone_note"].map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
-        <label className="text-xs">Search<input name="q" defaultValue={sp.q ?? ""} className="ml-2 rounded border px-2 py-1" /></label>
-        <button type="submit" className="rounded border px-3 py-1 text-xs">Apply</button>
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="font-medium uppercase tracking-wider text-muted-foreground">Search</span>
+          <input name="q" defaultValue={sp.q ?? ""} className="rounded-md border bg-background px-2 py-1 text-sm" />
+        </label>
+        <Button type="submit" size="sm" variant="outline">Apply</Button>
       </form>
       {rows.length === 0 ? (
-        <div className="rounded-md border">
+        <ContentCard>
           <EmptyState
             icon={MessageSquare}
             title={sp.q || sp.direction || sp.channel ? "No messages match those filters" : "No messages yet"}
@@ -49,7 +57,7 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
               <Link href="/dashboard/comms/compose"><Button>Compose</Button></Link>
             )}
           />
-        </div>
+        </ContentCard>
       ) : (
         <CommsTableClient rows={rows} />
       )}

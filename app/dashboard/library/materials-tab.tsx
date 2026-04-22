@@ -135,7 +135,7 @@ export function MaterialsTab(props: {
         </div>
       </div>
 
-      <div className="rounded-md border">
+      <div className="rounded-2xl border bg-card shadow-sm">
         <Table>
           <TableHeader>
             <TableRow>

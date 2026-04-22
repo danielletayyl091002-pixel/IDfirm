@@ -1,48 +1,74 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { Menu } from "lucide-react";
 import { getDevSession, listDevUsers } from "@/lib/auth/dev-login";
 import { DevUserSwitcher } from "@/components/dev-user-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { MobileNav } from "@/components/mobile-nav";
+import { Sidebar, DevOnlyChip } from "@/components/layout/sidebar";
+import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getDevSession();
   if (!session) redirect("/login");
 
-  // Dev switcher is dev-only.
   const users = process.env.NODE_ENV !== "production" ? await listDevUsers() : [];
+  const isDev = process.env.NODE_ENV !== "production";
+
+  const sidebarFooter = (
+    <div className="space-y-2 px-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-medium">{session.name}</div>
+          <div className="truncate text-[11px] text-muted-foreground">{session.firmName}</div>
+        </div>
+        <ThemeToggle />
+      </div>
+      {isDev && (
+        <div className="flex items-center justify-between gap-2">
+          <DevOnlyChip />
+          <DevUserSwitcher
+            currentUserId={session.userId}
+            currentUserName={session.name}
+            currentFirmName={session.firmName}
+            users={users}
+          />
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 md:px-6">
-          <div className="flex items-center gap-2">
-            <MobileNav />
-            <Link href="/dashboard" className="font-semibold">ID-Ops</Link>
-          </div>
-          <nav className="hidden items-center gap-4 text-sm md:flex">
-            <Link href="/dashboard/library" className="text-muted-foreground hover:text-foreground">Library</Link>
-            <Link href="/dashboard/leads" className="text-muted-foreground hover:text-foreground">Leads</Link>
-            <Link href="/dashboard/quotes" className="text-muted-foreground hover:text-foreground">Quotes</Link>
-            <Link href="/dashboard/procurement" className="text-muted-foreground hover:text-foreground">Procurement</Link>
-            <Link href="/dashboard/documents" className="text-muted-foreground hover:text-foreground">Documents</Link>
-            <Link href="/dashboard/reports" className="text-muted-foreground hover:text-foreground">Reports</Link>
-            <Link href="/dashboard/settings" className="text-muted-foreground hover:text-foreground">Settings</Link>
-          </nav>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            {process.env.NODE_ENV !== "production" && (
-              <DevUserSwitcher
-                currentUserId={session.userId}
-                currentUserName={session.name}
-                currentFirmName={session.firmName}
-                users={users}
-              />
-            )}
-          </div>
-        </div>
+      {/* Mobile top bar (hidden on md+) */}
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b bg-background/80 px-4 backdrop-blur md:hidden">
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button size="icon" variant="ghost" aria-label="Open navigation">
+              <Menu className="h-5 w-5" />
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="left" className="w-72 p-0">
+            <SheetTitle className="sr-only">Navigation</SheetTitle>
+            <SheetDescription className="sr-only">Main dashboard navigation</SheetDescription>
+            <Sidebar footer={sidebarFooter} />
+          </SheetContent>
+        </Sheet>
+        <span className="font-serif text-sm font-semibold">ID-Ops</span>
+        <ThemeToggle />
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-8">{children}</main>
+
+      <div className="flex min-h-screen md:min-h-[unset]">
+        {/* Desktop sidebar */}
+        <div className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">
+          <Sidebar footer={sidebarFooter} />
+        </div>
+        {/* Main content */}
+        <main className="flex-1">
+          <div className="mx-auto w-full max-w-[1400px] px-6 py-8 md:px-10 md:py-10">
+            {children}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

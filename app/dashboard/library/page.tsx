@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listMaterials, countMaterials } from "@/lib/db/queries/materials";
 import { listLabor, countLabor } from "@/lib/db/queries/labor";
+import { PageHeader } from "@/components/layout/page-header";
 import { LibraryTabs } from "./library-tabs";
 
 export default async function LibraryPage({
@@ -29,14 +30,10 @@ export default async function LibraryPage({
 
   return (
     <>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Library</h1>
-          <p className="text-sm text-muted-foreground">
-            {session.firmName} — materials &amp; labor rates, scoped to this firm via RLS.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Library"
+        subtitle={<>{session.firmName} — materials &amp; labor rates, scoped to this firm via RLS.</>}
+      />
       <LibraryTabs
         initialTab={tab}
         searchQuery={sp.q ?? ""}

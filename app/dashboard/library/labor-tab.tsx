@@ -81,7 +81,7 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
         </Button>
       </div>
 
-      <div className="rounded-md border">
+      <div className="rounded-2xl border bg-card shadow-sm">
         <Table>
           <TableHeader>
             <TableRow>

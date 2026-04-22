@@ -102,7 +102,7 @@ export function VendorsClient({
       </div>
 
       {rows.length === 0 ? (
-        <div className="rounded-md border">
+        <div className="rounded-2xl border bg-card shadow-sm">
           <EmptyState
             icon={Store}
             title={initialSearch ? "No vendors match that search" : "No vendors yet"}
@@ -111,7 +111,7 @@ export function VendorsClient({
           />
         </div>
       ) : (
-        <div className="rounded-md border">
+        <div className="rounded-2xl border bg-card shadow-sm">
           <Table>
             <TableHeader>
               <TableRow>
