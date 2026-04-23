@@ -734,10 +734,14 @@ export const FIRM_SCOPED_TABLES = [
   "notes",
   "tasks",
   "tags",
+  "project_daily_logs",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
-export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences", "entity_tags"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = [
+  "number_sequences", "entity_tags",
+  "vendor_metrics", "client_metrics", "project_metrics", "designer_metrics",
+] as const;
 
 export const commsMessages = pgTable(
   "comms_messages",
@@ -844,6 +848,105 @@ export const tags = pgTable(
     ...timestamps,
   },
   (t) => [index("tags_firm_idx").on(t.firmId)]
+);
+
+// ─── 0014_metrics_linking_daily_logs ───────────────────────────────────
+
+export const vendorMetrics = pgTable(
+  "vendor_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    totalPoCount: integer("total_po_count").notNull().default(0),
+    totalSpendCents: bigint("total_spend_cents", { mode: "number" }).notNull().default(0),
+    ytdSpendCents: bigint("ytd_spend_cents", { mode: "number" }).notNull().default(0),
+    activePoCount: integer("active_po_count").notNull().default(0),
+    avgDeliveryDays: text("avg_delivery_days"), // stored as text to avoid drift
+    onTimeRateBps: integer("on_time_rate_bps"),
+    damageRateBps: integer("damage_rate_bps"),
+    avgInvoicePaymentDays: text("avg_invoice_payment_days"),
+    lastOrderAt: timestamp("last_order_at", { withTimezone: true }),
+    lastInvoiceAt: timestamp("last_invoice_at", { withTimezone: true }),
+    reliabilityScoreBps: integer("reliability_score_bps"),
+  },
+  (t) => [index("vendor_metrics_firm_idx").on(t.firmId, t.vendorId)]
+);
+
+export const clientMetrics = pgTable(
+  "client_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    lifetimeValueCents: bigint("lifetime_value_cents", { mode: "number" }).notNull().default(0),
+    activeProjectCount: integer("active_project_count").notNull().default(0),
+    totalProjectCount: integer("total_project_count").notNull().default(0),
+    totalQuoteCount: integer("total_quote_count").notNull().default(0),
+    daysSinceLastInteraction: integer("days_since_last_interaction"),
+    avgPaymentDaysLate: text("avg_payment_days_late"),
+    upsellCandidate: boolean("upsell_candidate").notNull().default(false),
+    inDefectPeriodCount: integer("in_defect_period_count").notNull().default(0),
+    referralCount: integer("referral_count").notNull().default(0),
+  },
+  (t) => [index("client_metrics_firm_idx").on(t.firmId, t.clientId)]
+);
+
+export const projectMetrics = pgTable(
+  "project_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    budgetUsedCents: bigint("budget_used_cents", { mode: "number" }).notNull().default(0),
+    budgetUsedPctBps: integer("budget_used_pct_bps"),
+    scheduleHealthDays: integer("schedule_health_days"),
+    avgPhaseDays: text("avg_phase_days"),
+    openMilestones: integer("open_milestones").notNull().default(0),
+    overdueMilestones: integer("overdue_milestones").notNull().default(0),
+    outstandingApprovals: integer("outstanding_approvals").notNull().default(0),
+    totalDocuments: integer("total_documents").notNull().default(0),
+    totalComms: integer("total_comms").notNull().default(0),
+  },
+  (t) => [index("project_metrics_firm_idx").on(t.firmId, t.projectId)]
+);
+
+export const designerMetrics = pgTable(
+  "designer_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    activeProjectCount: integer("active_project_count").notNull().default(0),
+    quoteCount30d: integer("quote_count_30d").notNull().default(0),
+    quoteWinRateBps: integer("quote_win_rate_bps"),
+    avgQuotedMarginBps: integer("avg_quoted_margin_bps"),
+    avgLeadToQuoteDays: text("avg_lead_to_quote_days"),
+    revenueAttributableCents: bigint("revenue_attributable_cents", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [index("designer_metrics_firm_idx").on(t.firmId, t.userId)]
+);
+
+export const projectDailyLogs = pgTable(
+  "project_daily_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    logDate: date("log_date").notNull(),
+    authorUserId: uuid("author_user_id"),
+    weather: text("weather"),
+    workersOnSite: integer("workers_on_site"),
+    tradesPresent: text("trades_present").array().notNull().default(sql`ARRAY[]::text[]`),
+    workDescription: text("work_description").notNull(),
+    issues: text("issues"),
+    photos: jsonb("photos").notNull().default(sql`'[]'::jsonb`),
+    hoursWorked: text("hours_worked"),
+    ...timestamps,
+  },
+  (t) => [
+    index("project_daily_logs_project_date_idx").on(t.firmId, t.projectId, t.logDate),
+  ]
 );
 
 export const entityTags = pgTable(

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getSupplierInvoiceWithMatch } from "@/lib/db/queries/supplier-invoices";
 import { MatchWorkspace } from "./match-workspace";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { centsToSgd } from "@/lib/utils";
 
 export default async function SIDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -29,6 +30,7 @@ export default async function SIDetail({ params }: { params: Promise<{ id: strin
         poLines={poLines.map((l) => ({ id: l.id, description: l.description, qty: l.qty, unit: l.unit, unitPriceCents: l.unitPriceCents, totalCents: l.totalCents }))}
         grnLines={grnLines.map((l) => ({ id: l.id, poLineId: l.poLineId, qtyReceived: l.qtyReceived, condition: l.condition }))}
       />
+      <EntityPanels firmId={s.firmId} entityType="supplier_invoice" entityId={id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

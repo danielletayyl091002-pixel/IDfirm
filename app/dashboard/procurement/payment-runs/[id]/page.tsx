@@ -6,6 +6,7 @@ import { paymentRuns, paymentRunItems, supplierInvoices } from "@/lib/db/schema"
 import { eq, inArray } from "drizzle-orm";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { centsToSgd } from "@/lib/utils";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { ExecuteButton } from "./execute-button";
 
 export default async function PRDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -48,6 +49,7 @@ export default async function PRDetail({ params }: { params: Promise<{ id: strin
           </TableBody>
         </Table>
       </div>
+      <EntityPanels firmId={s.firmId} entityType="payment_run" entityId={id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

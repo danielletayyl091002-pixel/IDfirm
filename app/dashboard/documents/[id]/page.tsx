@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getDocument, recordDocumentView } from "@/lib/db/queries/documents";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { DocDetailClient } from "./client";
 
 export default async function DocDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -36,6 +37,7 @@ export default async function DocDetail({ params }: { params: Promise<{ id: stri
         associatedSupplierInvoiceId={doc.associatedSupplierInvoiceId}
         deleted={!!doc.deletedAt}
       />
+      <EntityPanels firmId={s.firmId} entityType="document" entityId={doc.id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

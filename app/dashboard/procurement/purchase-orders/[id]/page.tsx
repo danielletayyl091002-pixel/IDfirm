@@ -7,6 +7,7 @@ import { withFirm } from "@/lib/db/client";
 import { events as eventsT, goodsReceivedNotes } from "@/lib/db/schema";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { centsToSgd } from "@/lib/utils";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { PoActions } from "./actions-client";
 
 export default async function PoDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -78,6 +79,7 @@ export default async function PoDetail({ params }: { params: Promise<{ id: strin
           ))}
         </ul>
       </section>
+      <EntityPanels firmId={s.firmId} entityType="purchase_order" entityId={id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

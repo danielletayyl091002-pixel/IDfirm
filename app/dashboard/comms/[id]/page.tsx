@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getComm } from "@/lib/db/queries/comms";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { MessageActions } from "./actions-client";
 
 export default async function CommDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -19,6 +20,7 @@ export default async function CommDetail({ params }: { params: Promise<{ id: str
       </div>
       <div className="whitespace-pre-wrap rounded-md border bg-muted/30 p-4 text-sm">{m.body}</div>
       <MessageActions id={m.id} direction={m.direction} currentStatus={m.status} />
+      <EntityPanels firmId={s.firmId} entityType="comms_message" entityId={m.id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

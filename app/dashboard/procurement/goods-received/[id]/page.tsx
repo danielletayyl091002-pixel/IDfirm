@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getGrnWithLines } from "@/lib/db/queries/purchase-orders";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 
 export default async function GrnDetail({ params }: { params: Promise<{ id: string }> }) {
   const s = await getDevSession();
@@ -35,6 +36,7 @@ export default async function GrnDetail({ params }: { params: Promise<{ id: stri
           </TableBody>
         </Table>
       </div>
+      <EntityPanels firmId={s.firmId} entityType="goods_received_note" entityId={id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }

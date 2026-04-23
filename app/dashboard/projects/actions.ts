@@ -7,6 +7,8 @@ import {
   createProject, transitionPhase, upsertMilestone, completeMilestone,
   recordMilestoneSignoff, deleteMilestone, bulkSetProjectStatus,
 } from "@/lib/db/queries/projects";
+import { upsertDailyLog } from "@/lib/db/queries/daily-logs";
+import { refreshProjectMetrics } from "@/lib/db/queries/metrics";
 import { PROJECT_PHASES, type ProjectPhase } from "@/lib/project-execution/phases";
 import { parseBulkIds, type BulkActionRes } from "@/lib/validation/bulk";
 
@@ -43,6 +45,11 @@ export async function transitionPhaseAction(projectId: string, toPhase: string, 
   const phase = z.enum(PROJECT_PHASES as unknown as [ProjectPhase, ...ProjectPhase[]]).parse(toPhase);
   const parsedNotes = notes ? z.string().max(1000).parse(notes) : null;
   const res = await transitionPhase(s.firmId, projectId, phase, s.userId, parsedNotes);
+  if (res.ok) {
+    // Refresh project metrics out-of-band — this is the canonical
+    // trigger-on-phase-change hookup demonstrated in this slice.
+    refreshProjectMetrics(s.firmId, projectId).catch(() => {});
+  }
   revalidatePath(`/dashboard/projects/${projectId}`);
   revalidatePath("/dashboard/projects");
   return res;
@@ -94,6 +101,31 @@ export async function deleteMilestoneAction(milestoneId: string, projectId: stri
   const ok = await deleteMilestone(s.firmId, milestoneId);
   revalidatePath(`/dashboard/projects/${projectId}`);
   return { ok };
+}
+
+const DailyLogSchema = z.object({
+  projectId: z.string().uuid(),
+  logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  workDescription: z.string().min(1).max(5000),
+  issues: z.string().max(2000).nullable().optional(),
+  weather: z.string().max(100).nullable().optional(),
+  workersOnSite: z.number().int().min(0).max(500).nullable().optional(),
+  tradesPresent: z.array(z.string().max(50)).max(20).optional(),
+  hoursWorked: z.string().max(20).nullable().optional(),
+  photos: z.array(z.string().uuid()).max(50).optional(),
+});
+
+export async function upsertDailyLogAction(raw: unknown) {
+  const s = await session();
+  const input = DailyLogSchema.parse(raw);
+  const res = await upsertDailyLog(s.firmId, s.userId, input);
+  // Fire-and-forget metrics refresh — daily logs don't change project
+  // metrics directly but surface via total_comms / events; keep them fresh.
+  if (res.ok) {
+    refreshProjectMetrics(s.firmId, input.projectId).catch(() => {});
+    revalidatePath(`/dashboard/projects/${input.projectId}`);
+  }
+  return res;
 }
 
 export async function bulkSetProjectStatusAction(ids: unknown, status: unknown, reason: unknown): Promise<BulkActionRes> {

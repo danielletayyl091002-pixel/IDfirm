@@ -19,6 +19,10 @@ import { listForEntity as listNotesForEntity } from "@/lib/db/queries/notes";
 import { listForEntity as listTasksForEntity } from "@/lib/db/queries/tasks";
 import { listTagsForEntity, listFirmTags } from "@/lib/db/queries/tags";
 import { listFirmUsersBasic } from "@/lib/db/queries/projects";
+import { listLogsForProject } from "@/lib/db/queries/daily-logs";
+import { getProjectMetrics } from "@/lib/db/queries/metrics";
+import { DailyLogsPanel } from "./daily-logs-panel";
+import { LinkedEntitiesPanel } from "@/components/linked-entities/linked-panel";
 
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await getDevSession();
@@ -29,12 +33,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
   const { project, client, owner, supervisor, milestones, transitions, quotes, contracts, invoices, events } = data;
 
-  const [notes, tasks, currentTags, firmTags, firmUsers] = await Promise.all([
+  const [notes, tasks, currentTags, firmTags, firmUsers, dailyLogs, metrics] = await Promise.all([
     listNotesForEntity(s.firmId, "project", id),
     listTasksForEntity(s.firmId, "project", id),
     listTagsForEntity(s.firmId, "project", id),
     listFirmTags(s.firmId),
     listFirmUsersBasic(s.firmId),
+    listLogsForProject(s.firmId, id),
+    getProjectMetrics(s.firmId, id),
   ]);
   const userOptions = firmUsers.map((u) => ({ id: u.id, name: u.name }));
 
@@ -232,6 +238,13 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               </ContentCardBody>
             </ContentCard>
           )}
+
+          <ContentCard>
+            <ContentCardHeader title="Daily logs" subtitle={`${dailyLogs.length} entr${dailyLogs.length === 1 ? "y" : "ies"}`} />
+            <ContentCardBody>
+              <DailyLogsPanel projectId={id} initialLogs={dailyLogs} />
+            </ContentCardBody>
+          </ContentCard>
 
           <ContentCard>
             <ContentCardHeader title="Tasks" subtitle={`${tasks.filter((t) => t.status === "pending" || t.status === "in_progress").length} open`} />

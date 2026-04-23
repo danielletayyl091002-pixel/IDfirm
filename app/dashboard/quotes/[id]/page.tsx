@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getQuoteWithLines, markDesignerViewed } from "@/lib/db/queries/quotes";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { QuoteEditor } from "./editor";
 import { QuoteStatusBar } from "./status-bar";
 import { withFirm } from "@/lib/db/client";
@@ -88,6 +89,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           </ul>
         </section>
       )}
+      <EntityPanels firmId={session.firmId} entityType="quote" entityId={quote.id} currentUserId={session.userId} className="mt-6" />
     </div>
   );
 }

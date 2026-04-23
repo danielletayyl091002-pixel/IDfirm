@@ -6,6 +6,7 @@ import { withFirm } from "@/lib/db/client";
 import { contracts, quotes, invoices, projects } from "@/lib/db/schema";
 import { listVariationsForQuote } from "@/lib/db/queries/variations";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EntityPanels } from "@/components/linked-entities/entity-panels";
 import { centsToSgd } from "@/lib/utils";
 
 export default async function ContractDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -93,6 +94,7 @@ export default async function ContractDetail({ params }: { params: Promise<{ id:
           </Table>
         </div>
       </section>
+      <EntityPanels firmId={s.firmId} entityType="contract" entityId={contract.id} currentUserId={s.userId} className="mt-6" />
     </div>
   );
 }
