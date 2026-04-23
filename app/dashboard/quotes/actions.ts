@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDevSession } from "@/lib/auth/dev-login";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { requirePermission } from "@/lib/auth/permissions";
 import { runQuotationAgent } from "@/lib/agents/quotation";
 import {
   createAgentRunRecord,
@@ -122,7 +124,8 @@ export async function saveQuoteLinesAction(quoteId: string, lines: unknown, marg
 }
 
 export async function markQuoteAsSentAction(quoteId: string) {
-  const s = await session();
+  const s = await sessionWithRole();
+  requirePermission(s, "QUOTE_SEND");
   z.string().uuid().parse(quoteId);
   const res = await markQuoteAsSent(s.firmId, quoteId, 30);
   revalidatePath(`/dashboard/quotes/${quoteId}`);

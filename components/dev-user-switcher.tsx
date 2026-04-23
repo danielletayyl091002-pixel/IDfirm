@@ -16,6 +16,7 @@ import { ChevronDown } from "lucide-react";
 type DevUser = {
   userId: string;
   userName: string;
+  userRole?: string;
   firmId: string;
   firmName: string;
 };
@@ -63,7 +64,10 @@ export function DevUserSwitcher({
               className="flex-col items-start"
             >
               <span className="font-medium">{u.userName}</span>
-              <span className="text-xs text-muted-foreground">{u.firmName}</span>
+              <span className="text-xs text-muted-foreground">
+                {u.firmName}
+                {u.userRole && <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider">{u.userRole.replace("_", " ")}</span>}
+              </span>
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />

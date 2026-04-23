@@ -6,9 +6,11 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Boxes, Users, Users2, FileSignature, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
-  ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags,
+  ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags, ShieldCheck, Inbox, UserCog,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { hasPermission, type Permission } from "@/lib/auth/permissions";
+import type { UserRole } from "@/lib/db/schema";
 
 type NavItem = {
   href: string;
@@ -17,6 +19,8 @@ type NavItem = {
   children?: NavItem[];
   /** Key into the Sidebar `badges` prop — if present, renders the badge count next to the item. */
   badgeKey?: string;
+  /** If present, item is only shown when hasPermission(role, permission) is true. */
+  requiresPermission?: Permission;
 };
 
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -25,6 +29,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard", name: "Dashboard", icon: LayoutDashboard },
       { href: "/dashboard/my-tasks", name: "My tasks", icon: CheckSquare, badgeKey: "myTasks" },
+      { href: "/dashboard/approvals", name: "Approvals", icon: ShieldCheck, badgeKey: "approvals", requiresPermission: "APPROVAL_VIEW_QUEUE" },
+      { href: "/dashboard/my-requests", name: "My requests", icon: Inbox },
       { href: "/dashboard/library", name: "Library", icon: Boxes },
       { href: "/dashboard/leads", name: "Leads", icon: Users },
       { href: "/dashboard/clients", name: "Clients", icon: Users2 },
@@ -57,6 +63,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
         href: "/dashboard/settings", name: "Settings", icon: Settings,
         children: [
           { href: "/dashboard/settings/firm", name: "Firm", icon: Store },
+          { href: "/dashboard/settings/users", name: "Users", icon: UserCog, requiresPermission: "USER_MANAGE" },
           { href: "/dashboard/settings/agents", name: "Agents", icon: LayoutDashboard },
           { href: "/dashboard/settings/tags", name: "Tags", icon: Tags },
           { href: "/dashboard/settings/integrations", name: "Integrations", icon: Boxes },
@@ -73,25 +80,45 @@ const NAV: { section: string; items: NavItem[] }[] = [
  */
 export type SidebarBadges = Record<string, { count: number; tone: "red" | "emerald" | "muted" } | undefined>;
 
-export function Sidebar({ footer, badges }: { footer?: React.ReactNode; badges?: SidebarBadges }) {
+export function Sidebar({
+  footer, badges, role,
+}: {
+  footer?: React.ReactNode;
+  badges?: SidebarBadges;
+  /** Current user's role — used to hide items whose `requiresPermission` is not granted. */
+  role?: UserRole;
+}) {
   const pathname = usePathname();
+
+  function visible(item: NavItem): boolean {
+    if (!item.requiresPermission) return true;
+    if (!role) return true; // unknown role → show (fail-open in dev)
+    return hasPermission({ id: "", role }, item.requiresPermission);
+  }
 
   return (
     <aside className="flex h-full w-full flex-col gap-1 border-r bg-card/40 px-3 py-4">
       <BrandMark />
       <nav className="mt-4 flex-1 space-y-6 overflow-y-auto pr-1">
-        {NAV.map((group) => (
-          <div key={group.section}>
-            <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {group.section}
+        {NAV.map((group) => {
+          const items = group.items.filter(visible).map((item) => ({
+            ...item,
+            children: item.children?.filter(visible),
+          }));
+          if (items.length === 0) return null;
+          return (
+            <div key={group.section}>
+              <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {group.section}
+              </div>
+              <div className="space-y-0.5">
+                {items.map((item) => (
+                  <NavNode key={item.href} item={item} pathname={pathname} depth={0} badges={badges} />
+                ))}
+              </div>
             </div>
-            <div className="space-y-0.5">
-              {group.items.map((item) => (
-                <NavNode key={item.href} item={item} pathname={pathname} depth={0} badges={badges} />
-              ))}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
       {footer && (
         <div className="mt-2 border-t pt-3">{footer}</div>

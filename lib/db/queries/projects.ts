@@ -26,6 +26,17 @@ export type ProjectListParams = {
   filters?: ProjectFilters;
   sort?: ProjectSort;
   cursor?: string | null;
+  /**
+   * If provided, applies role-based row filtering AT THE QUERY LEVEL.
+   * Privileged roles (owner / senior_designer / admin) see all; other
+   * roles see only what they have access to:
+   *   • designer: owner_user_id=userId OR userId = ANY(assigned_designer_user_ids)
+   *   • site_supervisor: site_supervisor_user_id = userId
+   *   • draftsperson: owner_user_id=userId OR userId = ANY(assigned_designer_user_ids) OR userId = ANY(project_access_list)
+   *   • contractor_external: userId = ANY(project_access_list)
+   *                          OR join against contractor_project_access
+   */
+  viewer?: { id: string; role: string };
 };
 
 export type ProjectListRow = {
@@ -51,10 +62,29 @@ export async function listProjects(p: ProjectListParams): Promise<{ rows: Projec
     const isDefaultSort = sort === "created_at:desc";
     const cursor = decodeCursor(p.cursor ?? null);
 
+    // Role-based visibility filter. Privileged roles see all; others see
+    // only projects they own / are assigned to / have explicit access.
+    const viewerFilter = (() => {
+      const v = p.viewer;
+      if (!v) return undefined;
+      if (v.role === "owner" || v.role === "senior_designer" || v.role === "admin") return undefined;
+      if (v.role === "site_supervisor") return eq(projects.siteSupervisorUserId, v.id);
+      if (v.role === "contractor_external") {
+        return dsql`${v.id}::uuid = ANY(${projects.projectAccessList})`;
+      }
+      // designer / draftsperson: owner OR in assigned_designer_user_ids OR in project_access_list
+      return or(
+        eq(projects.ownerUserId, v.id),
+        dsql`${v.id}::uuid = ANY(${projects.assignedDesignerUserIds})`,
+        dsql`${v.id}::uuid = ANY(${projects.projectAccessList})`,
+      );
+    })();
+
     const filters = [
       p.filters?.status ? eq(projects.status, p.filters.status) : undefined,
       p.filters?.phase  ? eq(projects.currentPhase, p.filters.phase) : undefined,
       p.filters?.ownerUserId ? eq(projects.ownerUserId, p.filters.ownerUserId) : undefined,
+      viewerFilter,
       p.search
         ? or(
             ilike(projects.name, `%${p.search}%`),

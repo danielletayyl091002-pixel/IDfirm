@@ -3,6 +3,8 @@ import Link from "next/link";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { getQuoteWithLines, markDesignerViewed } from "@/lib/db/queries/quotes";
 import { EntityPanels } from "@/components/linked-entities/entity-panels";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { hasPermission } from "@/lib/auth/permissions";
 import { QuoteEditor } from "./editor";
 import { QuoteStatusBar } from "./status-bar";
 import { withFirm } from "@/lib/db/client";
@@ -25,6 +27,8 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   await markDesignerViewed(session.firmId, quote.id).catch(() => {});
 
   const frozen = quote.status !== "draft";
+  const s = await sessionWithRole();
+  const canSendDirectly = hasPermission(s, "QUOTE_SEND");
 
   return (
     <div className="space-y-6">
@@ -48,6 +52,7 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           sentAt={quote.sentAt ? quote.sentAt.toISOString() : null}
           expiresAt={quote.portalTokenExpiresAt ? quote.portalTokenExpiresAt.toISOString() : null}
           acceptedAt={quote.acceptedAt ? quote.acceptedAt.toISOString() : null}
+          canSendDirectly={canSendDirectly}
         />
       </div>
 

@@ -27,12 +27,19 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
-export const userRole = pgEnum("user_role", ["owner", "designer", "admin"]);
+export const userRole = pgEnum("user_role", [
+  "owner", "senior_designer", "designer", "admin",
+  "draftsperson", "site_supervisor", "contractor_external",
+]);
+export type UserRole = (typeof userRole.enumValues)[number];
 export const propertyType = pgEnum("property_type", ["hdb", "condo", "landed", "commercial"]);
 export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "won", "lost"]);
 export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
-export const quoteStatus = pgEnum("quote_status", ["draft", "sent", "viewed", "accepted", "rejected", "expired"]);
+export const quoteStatus = pgEnum("quote_status", [
+  "draft", "pending_approval", "approved",
+  "sent", "viewed", "accepted", "rejected", "expired",
+]);
 export const quoteKind = pgEnum("quote_kind", ["original", "variation"]);
 export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
 export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final", "variation"]);
@@ -75,6 +82,12 @@ export const users = pgTable(
     email: text("email").notNull(),
     name: text("name").notNull(),
     role: userRole("role").notNull().default("designer"),
+    // 0015_roles_permissions_approvals:
+    invitedByUserId: uuid("invited_by_user_id"),
+    invitedAt: timestamp("invited_at", { withTimezone: true }),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    externalFirmName: text("external_firm_name"),
     ...timestamps,
   },
   (t) => [index("users_firm_id_idx").on(t.firmId)]
@@ -136,6 +149,9 @@ export const projects = pgTable(
     statusOverrideReason: text("status_override_reason"),
     ownerUserId: uuid("owner_user_id"),
     siteSupervisorUserId: uuid("site_supervisor_user_id"),
+    // 0015_roles_permissions_approvals:
+    assignedDesignerUserIds: uuid("assigned_designer_user_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    projectAccessList: uuid("project_access_list").array().notNull().default(sql`ARRAY[]::uuid[]`),
     ...timestamps,
   },
   (t) => [index("projects_firm_id_idx").on(t.firmId)]
@@ -735,12 +751,15 @@ export const FIRM_SCOPED_TABLES = [
   "tasks",
   "tags",
   "project_daily_logs",
+  // Phase 3B
+  "approvals",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
 export const NON_ID_FIRM_SCOPED_TABLES = [
   "number_sequences", "entity_tags",
   "vendor_metrics", "client_metrics", "project_metrics", "designer_metrics",
+  "contractor_project_access",
 ] as const;
 
 export const commsMessages = pgTable(
@@ -768,6 +787,50 @@ export const commsMessages = pgTable(
 
 /** Tables with bespoke RLS policies — tested separately. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;
+
+// ─── 0015_roles_permissions_approvals ────────────────────────────────
+
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    requestedByUserId: uuid("requested_by_user_id").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    reviewerUserId: uuid("reviewer_user_id"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    status: text("status").notNull().default("pending"),
+    rejectionReason: text("rejection_reason"),
+    approvalContext: jsonb("approval_context").notNull().default(sql`'{}'::jsonb`),
+    ...timestamps,
+  },
+  (t) => [
+    index("approvals_queue_idx").on(t.firmId, t.status, t.requestedAt),
+    index("approvals_reviewer_idx").on(t.firmId, t.reviewerUserId, t.status),
+    index("approvals_requester_idx").on(t.firmId, t.requestedByUserId, t.status),
+    index("approvals_entity_idx").on(t.firmId, t.entityType, t.entityId),
+  ]
+);
+
+export const contractorProjectAccess = pgTable(
+  "contractor_project_access",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    contractorUserId: uuid("contractor_user_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    grantedByUserId: uuid("granted_by_user_id").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    canUploadLogs: boolean("can_upload_logs").notNull().default(true),
+    canViewBudget: boolean("can_view_budget").notNull().default(false),
+  },
+  (t) => [
+    index("cpa_project_idx").on(t.firmId, t.projectId),
+    index("cpa_contractor_idx").on(t.firmId, t.contractorUserId),
+  ]
+);
 
 // ─── 0013_polymorphic_foundation ──────────────────────────────────────────
 

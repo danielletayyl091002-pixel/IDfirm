@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FolderKanban } from "lucide-react";
-import { getDevSession } from "@/lib/auth/dev-login";
+import { sessionWithRole } from "@/lib/auth/with-permission";
 import { listProjects, countProjectsByPhase, type ProjectSort } from "@/lib/db/queries/projects";
 import { PROJECT_PHASES, PHASE_LABELS, PHASE_GROUPS, type ProjectPhase } from "@/lib/project-execution/phases";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,7 @@ export default async function ProjectsPage({
 }: {
   searchParams: Promise<{ view?: string; q?: string; sort?: string; status?: string; phase?: string; owner?: string; cursor?: string }>;
 }) {
-  const s = await getDevSession();
+  const s = await sessionWithRole().catch(() => null);
   if (!s) redirect("/login");
   const sp = await searchParams;
   const view = sp.view === "board" ? "board" : "table";
@@ -45,6 +45,7 @@ export default async function ProjectsPage({
     search: sp.q?.trim() || undefined,
     sort: coerceSort(sp.sort),
     cursor: sp.cursor ?? null,
+    viewer: { id: s.id, role: s.role },
     filters: {
       status: coerceStatus(sp.status),
       phase: coercePhase(sp.phase),

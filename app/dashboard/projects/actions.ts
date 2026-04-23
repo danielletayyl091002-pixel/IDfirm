@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDevSession } from "@/lib/auth/dev-login";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { requirePermission } from "@/lib/auth/permissions";
 import {
   createProject, transitionPhase, upsertMilestone, completeMilestone,
   recordMilestoneSignoff, deleteMilestone, bulkSetProjectStatus,
@@ -32,7 +34,8 @@ const CreateProjectSchema = z.object({
 });
 
 export async function createProjectAction(raw: unknown) {
-  const s = await session();
+  const s = await sessionWithRole();
+  requirePermission(s, "PROJECT_CREATE");
   const data = CreateProjectSchema.parse(raw);
   const res = await createProject(s.firmId, data);
   revalidatePath("/dashboard/projects");

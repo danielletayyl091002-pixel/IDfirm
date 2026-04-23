@@ -89,11 +89,12 @@ export async function listDevUsers() {
     .select({
       userId: users.id,
       userName: users.name,
+      userRole: users.role,
       firmId: firms.id,
       firmName: firms.name,
     })
     .from(users)
     .innerJoin(firms, eq(firms.id, users.firmId))
-    .orderBy(firms.name, users.name);
+    .orderBy(firms.name, users.role, users.name);
   return rows;
 }

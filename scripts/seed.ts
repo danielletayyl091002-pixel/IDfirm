@@ -50,6 +50,23 @@ async function seedFirm(opts: {
       RETURNING id
     `;
 
+    // Additional role-coverage users (slice 3B). Emails prefixed with the
+    // firm slug so they're unique across firms.
+    const slug = opts.slug;
+    await tx`
+      INSERT INTO users (firm_id, email, name, role) VALUES
+        (${opts.firmId}, ${`owner@${slug}.local`},     ${`${opts.firmName} Owner`},     'owner'),
+        (${opts.firmId}, ${`senior@${slug}.local`},    'Senior Designer',               'senior_designer'),
+        (${opts.firmId}, ${`admin@${slug}.local`},     'Admin Assistant',               'admin'),
+        (${opts.firmId}, ${`supervisor@${slug}.local`},'Site Supervisor',               'site_supervisor'),
+        (${opts.firmId}, ${`contractor@${slug}.local`},'External Contractor',           'contractor_external')
+    `;
+    // External contractor gets external_firm_name populated.
+    await tx`
+      UPDATE users SET external_firm_name = 'ABC Carpentry Pte Ltd'
+      WHERE firm_id = ${opts.firmId} AND role = 'contractor_external'
+    `;
+
     const [client1] = await tx<{ id: string }[]>`
       INSERT INTO clients (firm_id, name, email, phone, address, pdpa_consent_at)
       VALUES (${opts.firmId}, ${opts.clientName}, 'client@example.sg', '+6591234567',

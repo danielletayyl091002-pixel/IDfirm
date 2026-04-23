@@ -7,6 +7,12 @@ import { Sidebar, DevOnlyChip, type SidebarBadges } from "@/components/layout/si
 import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { countMyOverdue, countMyToday } from "@/lib/db/queries/tasks";
+import { countPendingForUser } from "@/lib/db/queries/approvals";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { hasPermission } from "@/lib/auth/permissions";
+import { db } from "@/lib/db/client";
+import { users as usersTbl } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getDevSession();
@@ -15,10 +21,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const users = process.env.NODE_ENV !== "production" ? await listDevUsers() : [];
   const isDev = process.env.NODE_ENV !== "production";
 
+  // Load role once for the layout — used for sidebar gating and passed
+  // down to pages that need permission decisions.
+  const [roleRow] = await db.select({ role: usersTbl.role }).from(usersTbl).where(eq(usersTbl.id, session.userId));
+  const role = roleRow?.role ?? "designer";
+  const currentUser = { id: session.userId, role };
+
   // Fetch sidebar badges — overdue takes priority (red), else today count (emerald).
-  const [overdue, today] = await Promise.all([
+  const [overdue, today, pendingApprovals] = await Promise.all([
     countMyOverdue(session.firmId, session.userId),
     countMyToday(session.firmId, session.userId),
+    hasPermission(currentUser, "APPROVAL_VIEW_QUEUE")
+      ? countPendingForUser(session.firmId, session.userId)
+      : Promise.resolve(0),
   ]);
   const badges: SidebarBadges = {
     myTasks: overdue > 0
@@ -26,7 +41,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
       : today > 0
         ? { count: today, tone: "emerald" }
         : undefined,
+    approvals: pendingApprovals > 0 ? { count: pendingApprovals, tone: "emerald" } : undefined,
   };
+  // Silence imports whose use depends on feature flags.
+  void sessionWithRole;
 
   const sidebarFooter = (
     <div className="space-y-2 px-2">
@@ -64,7 +82,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <SheetContent side="left" className="w-72 p-0">
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <SheetDescription className="sr-only">Main dashboard navigation</SheetDescription>
-            <Sidebar footer={sidebarFooter} badges={badges} />
+            <Sidebar footer={sidebarFooter} badges={badges} role={role} />
           </SheetContent>
         </Sheet>
         <span className="font-serif text-sm font-semibold">ID-Ops</span>
@@ -74,7 +92,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <div className="flex min-h-screen md:min-h-[unset]">
         {/* Desktop sidebar */}
         <div className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">
-          <Sidebar footer={sidebarFooter} badges={badges} />
+          <Sidebar footer={sidebarFooter} badges={badges} role={role} />
         </div>
         {/* Main content */}
         <main className="flex-1">

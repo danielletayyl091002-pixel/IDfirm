@@ -1,0 +1,116 @@
+import type { UserRole } from "@/lib/db/schema";
+
+/**
+ * Pure permission matrix. No DB calls. Consumed by both server actions
+ * (via requirePermission) and UI gating (<PermissionGate>).
+ *
+ * `designer_if_owner` is a sentinel — when present in an allow list, the
+ * caller must also pass context.ownerId matching user.id. Used for
+ * operations where a designer can act on their own project but not
+ * others' (e.g., PROJECT_EDIT, PROJECT_TRANSITION_PHASE).
+ */
+
+const DESIGNER_IF_OWNER = "designer_if_owner" as const;
+type RoleOrMarker = UserRole | typeof DESIGNER_IF_OWNER;
+
+export const PERMISSIONS = {
+  // ── Quotes ─────────────────────────────────────────────────────────
+  QUOTE_CREATE:                ["owner", "senior_designer", "designer"],
+  QUOTE_EDIT_OWN:              ["owner", "senior_designer", "designer"],
+  QUOTE_EDIT_ANY:              ["owner", "senior_designer"],
+  QUOTE_SUBMIT_FOR_APPROVAL:   ["owner", "senior_designer", "designer"],
+  QUOTE_APPROVE:               ["owner", "senior_designer"],
+  QUOTE_SEND:                  ["owner", "senior_designer"],
+  QUOTE_DELETE:                ["owner", "senior_designer"],
+
+  // ── Projects ───────────────────────────────────────────────────────
+  PROJECT_CREATE:              ["owner", "senior_designer"],
+  PROJECT_VIEW_ALL:            ["owner", "senior_designer", "admin"],
+  PROJECT_VIEW_ASSIGNED:       ["designer", "draftsperson", "site_supervisor", "contractor_external"],
+  PROJECT_EDIT:                ["owner", "senior_designer", DESIGNER_IF_OWNER],
+  PROJECT_TRANSITION_PHASE:    ["owner", "senior_designer", DESIGNER_IF_OWNER],
+  PROJECT_UPLOAD_DAILY_LOG:    ["owner", "senior_designer", "designer", "site_supervisor", "contractor_external"],
+
+  // ── Financials ─────────────────────────────────────────────────────
+  FINANCIALS_VIEW_ALL:         ["owner", "senior_designer", "admin"],
+  FINANCIALS_VIEW_OWN_PROJECTS:["designer"],
+  VARIATION_APPROVE:           ["owner", "senior_designer"],
+  PAYMENT_RUN_CREATE:          ["owner", "admin"],
+  PAYMENT_RUN_SUBMIT_APPROVAL: ["owner", "admin"],
+  PAYMENT_RUN_APPROVE:         ["owner"],
+  PAYMENT_RUN_EXECUTE:         ["owner", "admin"],
+  INVOICE_EDIT:                ["owner", "admin"],
+
+  // ── Library ────────────────────────────────────────────────────────
+  LIBRARY_EDIT:                ["owner", "senior_designer", "admin"],
+  LIBRARY_BULK_RATE_CHANGE:    ["owner", "senior_designer"],
+
+  // ── Procurement ────────────────────────────────────────────────────
+  VENDOR_MANAGE:               ["owner", "senior_designer", "admin"],
+  PO_CREATE:                   ["owner", "senior_designer", "designer", "admin"],
+  PO_APPROVE:                  ["owner", "senior_designer", "admin"],
+  SUPPLIER_INVOICE_MATCH:      ["owner", "senior_designer", "admin"],
+
+  // ── Compliance / Settings ──────────────────────────────────────────
+  COMPLIANCE_WORKFLOWS:        ["owner", "senior_designer", "admin"],
+  FIRM_SETTINGS_EDIT:          ["owner"],
+  USER_MANAGE:                 ["owner"],
+  TAGS_MANAGE:                 ["owner", "senior_designer", "admin"],
+
+  // ── Clients ────────────────────────────────────────────────────────
+  CLIENT_TIER_EDIT:            ["owner"],
+  CLIENT_VIEW_ALL:             ["owner", "senior_designer", "admin"],
+  CLIENT_VIEW_ASSIGNED:        ["designer"],
+
+  // ── Approvals ──────────────────────────────────────────────────────
+  APPROVAL_VIEW_QUEUE:         ["owner", "senior_designer", "admin"],
+} as const satisfies Record<string, readonly RoleOrMarker[]>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export type PermissionUser = { id: string; role: UserRole; isActive?: boolean };
+
+export type PermissionContext = {
+  /** Owner of the entity being acted on — for `designer_if_owner` checks. */
+  ownerId?: string;
+  /** Project id — used for role=site_supervisor / contractor_external project-scoped checks. */
+  projectId?: string;
+};
+
+export function hasPermission(
+  user: PermissionUser,
+  permission: Permission,
+  context: PermissionContext = {},
+): boolean {
+  if (user.isActive === false) return false;
+  const allow = PERMISSIONS[permission] as readonly RoleOrMarker[];
+  if (allow.includes(user.role)) return true;
+  if (allow.includes(DESIGNER_IF_OWNER) && user.role === "designer" && context.ownerId === user.id) return true;
+  return false;
+}
+
+export class PermissionError extends Error {
+  readonly permission: Permission;
+  readonly role: UserRole;
+  constructor(permission: Permission, role: UserRole) {
+    super(`Permission denied: ${permission} for role=${role}`);
+    this.name = "PermissionError";
+    this.permission = permission;
+    this.role = role;
+  }
+}
+
+export function requirePermission(
+  user: PermissionUser,
+  permission: Permission,
+  context: PermissionContext = {},
+): void {
+  if (!hasPermission(user, permission, context)) {
+    throw new PermissionError(permission, user.role);
+  }
+}
+
+/** Convenience for role-based checks that aren't in the matrix. */
+export function isPrivileged(role: UserRole): boolean {
+  return role === "owner" || role === "senior_designer" || role === "admin";
+}
