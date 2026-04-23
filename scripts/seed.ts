@@ -270,6 +270,131 @@ async function seedFirm(opts: {
       INSERT INTO comms_messages (firm_id, client_id, direction, channel, body, status)
       VALUES (${opts.firmId}, ${client1!.id}, 'outbound', 'phone_note', 'Seed note', 'sent')
     `;
+
+    // ─── Slice 3C: Today View seed additions (deterministic + idempotent) ──
+    // 1) Task for designer, due_date = today-3 (overdue, not completed)
+    await tx`
+      INSERT INTO tasks (firm_id, title, assignee_user_id, created_by_user_id, due_date, priority, status)
+      SELECT ${opts.firmId}, '[3C] Overdue — review client brief', ${designer!.id}, ${designer!.id},
+             (CURRENT_DATE - INTERVAL '3 days')::date, 'high', 'pending'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM tasks WHERE firm_id=${opts.firmId} AND title='[3C] Overdue — review client brief'
+      )
+    `;
+    // 2) Task for designer, due_date = today
+    await tx`
+      INSERT INTO tasks (firm_id, title, assignee_user_id, created_by_user_id, due_date, priority, status)
+      SELECT ${opts.firmId}, '[3C] Today — confirm material order', ${designer!.id}, ${designer!.id},
+             CURRENT_DATE, 'medium', 'pending'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM tasks WHERE firm_id=${opts.firmId} AND title='[3C] Today — confirm material order'
+      )
+    `;
+
+    // 3) Project owned by designer with a milestone target_date = today-5 (overdue)
+    //    Also drives (5) — project in execution phase with no log for today.
+    const [senior3c] = await tx<{ id: string }[]>`
+      SELECT id FROM users WHERE firm_id=${opts.firmId} AND role='senior_designer' LIMIT 1
+    `;
+    const [owner3c] = await tx<{ id: string }[]>`
+      SELECT id FROM users WHERE firm_id=${opts.firmId} AND role='owner' LIMIT 1
+    `;
+
+    // Check if designer-owned project already exists
+    const [existingOwned] = await tx<{ id: string }[]>`
+      SELECT id FROM projects WHERE firm_id=${opts.firmId} AND name='[3C] Designer-owned project' LIMIT 1
+    `;
+    let ownedProjectId: string;
+    if (existingOwned) {
+      ownedProjectId = existingOwned.id;
+    } else {
+      const [p3c] = await tx<{ id: string }[]>`
+        INSERT INTO projects (firm_id, client_id, name, property_address, status,
+                              current_phase, owner_user_id)
+        VALUES (${opts.firmId}, ${client1!.id}, '[3C] Designer-owned project',
+                'Blk 321 3C Ave #03-03', 'active', 'carpentry', ${designer!.id})
+        RETURNING id
+      `;
+      ownedProjectId = p3c!.id;
+    }
+
+    // Overdue milestone on that project
+    await tx`
+      INSERT INTO project_milestones (firm_id, project_id, phase, milestone_type, title,
+                                       target_date, status)
+      SELECT ${opts.firmId}, ${ownedProjectId}, 'carpentry', 'custom',
+             '[3C] Overdue milestone — carpentry inspection',
+             (CURRENT_DATE - INTERVAL '5 days')::date, 'pending'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM project_milestones
+        WHERE firm_id=${opts.firmId} AND project_id=${ownedProjectId}
+          AND title='[3C] Overdue milestone — carpentry inspection'
+      )
+    `;
+
+    // 4) Pending approval where reviewer role = senior_designer
+    //    Seed a quote in draft+pending_approval state, then an approval row.
+    if (senior3c) {
+      const [existingQ] = await tx<{ id: string }[]>`
+        SELECT id FROM quotes WHERE firm_id=${opts.firmId} AND project_id=${ownedProjectId}
+          AND version=99 LIMIT 1
+      `;
+      let q3cId: string;
+      if (existingQ) {
+        q3cId = existingQ.id;
+      } else {
+        const [q3c] = await tx<{ id: string }[]>`
+          INSERT INTO quotes (firm_id, project_id, version, status,
+                              subtotal_cents, gst_cents, total_cents, margin_pct_bps,
+                              created_by_user_id)
+          VALUES (${opts.firmId}, ${ownedProjectId}, 99, 'pending_approval',
+                  10_000_00, 900_00, 10_900_00, 3200, ${designer!.id})
+          RETURNING id
+        `;
+        q3cId = q3c!.id;
+      }
+      await tx`
+        INSERT INTO approvals (firm_id, entity_type, entity_id, requested_by_user_id,
+                               status, approval_context)
+        SELECT ${opts.firmId}, 'quote', ${q3cId}, ${designer!.id},
+               'pending',
+               ${tx.json({ totalCents: 1090000, marginPctBps: 3200, seedTag: "[3C]", intendedReviewer: senior3c.id })}
+        WHERE NOT EXISTS (
+          SELECT 1 FROM approvals WHERE firm_id=${opts.firmId} AND entity_type='quote'
+            AND entity_id=${q3cId} AND status='pending'
+        )
+      `;
+    }
+    void owner3c;
+
+    // 5) Already covered by ownedProjectId having current_phase='carpentry' and no log for today.
+
+    // 6) Inbound comms_messages > 24h with no outbound reply. Use a
+    // dedicated client so the "Seed note" outbound doesn't make it look
+    // replied (the NOT EXISTS predicate keys off same client+project).
+    void ownedProjectId;
+    const [client3c] = await tx<{ id: string }[]>`
+      INSERT INTO clients (firm_id, name, email, pdpa_consent_at)
+      SELECT ${opts.firmId}, '[3C] Upgrade Request Client', '3c@example.sg', now()
+      WHERE NOT EXISTS (
+        SELECT 1 FROM clients WHERE firm_id=${opts.firmId} AND name='[3C] Upgrade Request Client'
+      )
+      RETURNING id
+    `;
+    const client3cId = client3c?.id ?? (await tx<{ id: string }[]>`
+      SELECT id FROM clients WHERE firm_id=${opts.firmId} AND name='[3C] Upgrade Request Client' LIMIT 1
+    `)[0]!.id;
+    await tx`
+      INSERT INTO comms_messages (firm_id, client_id, direction, channel, body,
+                                   status, created_at)
+      SELECT ${opts.firmId}, ${client3cId}, 'inbound', 'email',
+             '[3C] Hi, can we upgrade the kitchen cabinets to soft-close hinges? — seed',
+             'delivered', (now() - INTERVAL '26 hours')
+      WHERE NOT EXISTS (
+        SELECT 1 FROM comms_messages
+        WHERE firm_id=${opts.firmId} AND body LIKE '[3C] Hi, can we upgrade%'
+      )
+    `;
   });
 }
 

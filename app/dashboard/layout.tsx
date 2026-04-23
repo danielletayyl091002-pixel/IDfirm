@@ -35,7 +35,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
       ? countPendingForUser(session.firmId, session.userId)
       : Promise.resolve(0),
   ]);
+  // Today badge = any action-required count > 0 (overdue tasks OR pending
+  // approvals the user can review OR tasks due today). A rendered dot in
+  // the sidebar signals the user should open the Today view.
+  const todayActionCount = overdue + (hasPermission(currentUser, "APPROVAL_VIEW_QUEUE") ? pendingApprovals : 0);
   const badges: SidebarBadges = {
+    today: todayActionCount > 0
+      ? { count: todayActionCount, tone: overdue > 0 ? "red" : "emerald" }
+      : undefined,
     myTasks: overdue > 0
       ? { count: overdue, tone: "red" }
       : today > 0

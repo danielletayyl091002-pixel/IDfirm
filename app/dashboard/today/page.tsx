@@ -1,0 +1,110 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { RefreshCw } from "lucide-react";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { getTodayViewForUser } from "@/lib/db/queries/today-view";
+import { ContentCard, ContentCardBody } from "@/components/layout/content-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ApprovalsSection } from "./_sections/approvals-section";
+import { TasksSection } from "./_sections/tasks-section";
+import { MilestonesSection } from "./_sections/milestones-section";
+import { CommsSection } from "./_sections/comms-section";
+import { ScheduleSection } from "./_sections/schedule-section";
+import { MyWorkSection } from "./_sections/my-work-section";
+import { FirmSignalsSection } from "./_sections/firm-signals-section";
+import { ActivitySection } from "./_sections/activity-section";
+
+export const dynamic = "force-dynamic";
+
+export default async function TodayPage() {
+  const s = await sessionWithRole().catch(() => null);
+  if (!s) redirect("/login");
+
+  const view = await getTodayViewForUser(s.firmId, s.id, s.role);
+
+  const firstName = s.name.split(" ")[0] ?? s.name;
+  const now = new Date();
+  const greeting = now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening";
+  const todayLabel = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  const counts = {
+    approvals: view.pendingApprovalsToReview.length,
+    overdueTasks: view.overdueTasks.length,
+    signoff: view.milestonesNeedingSignoff.length,
+    unresponded: view.unrespondedClientMessages.length,
+  };
+  const totalActions = counts.approvals + counts.overdueTasks + counts.signoff + counts.unresponded;
+  const isInboxZero = totalActions === 0
+    && view.tasksDueToday.length === 0 && view.overdueMilestones.length === 0
+    && view.projectsNeedingDailyLog.length === 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Top bar */}
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">
+            {greeting}, <span className="font-serif italic">{firstName}</span>
+          </h1>
+          <p className="text-sm text-muted-foreground">{s.firmName} · {todayLabel}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground tabular-nums">{todayLabel}</span>
+          <Link href="/dashboard/today" className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted">
+            <RefreshCw className="h-3 w-3" /> Refresh
+          </Link>
+        </div>
+      </header>
+
+      {/* Hero action-count card */}
+      <div className={`rounded-2xl border p-5 shadow-sm ${totalActions > 0 ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}>
+        {totalActions > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+            <HeroCount href="#approvals" count={counts.approvals} label="approvals" />
+            <HeroCount href="#tasks" count={counts.overdueTasks} label="overdue tasks" />
+            <HeroCount href="#milestones" count={counts.signoff} label="milestones need signoff" />
+            <HeroCount href="#comms" count={counts.unresponded} label="unresponded messages" />
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No action-required items right now.</p>
+        )}
+      </div>
+
+      {isInboxZero ? (
+        <ContentCard>
+          <ContentCardBody>
+            <EmptyState
+              title="Inbox zero."
+              description="Nothing overdue, nothing needs signoff. Great momentum."
+            />
+          </ContentCardBody>
+        </ContentCard>
+      ) : null}
+
+      <ApprovalsSection rows={view.pendingApprovalsToReview} />
+      <TasksSection overdue={view.overdueTasks} today={view.tasksDueToday} />
+      <MilestonesSection
+        overdue={view.overdueMilestones}
+        signoff={view.milestonesNeedingSignoff}
+        upcoming={view.upcomingMilestonesThisWeek}
+      />
+      <CommsSection rows={view.unrespondedClientMessages} />
+      <ScheduleSection visits={view.todaysSiteVisits} needLogs={view.projectsNeedingDailyLog} />
+      <MyWorkSection view={view} />
+      {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
+        <FirmSignalsSection metrics={view.firmMetrics} />
+      )}
+      <ActivitySection rows={view.recentActivity} />
+    </div>
+  );
+}
+
+function HeroCount({ href, count, label }: { href: string; count: number; label: string }) {
+  const isZero = count === 0;
+  return (
+    <a href={href} className={`inline-flex items-baseline gap-1.5 ${isZero ? "opacity-60" : "hover:underline"}`}>
+      <span className={`font-serif text-2xl font-semibold tabular-nums ${isZero ? "" : "text-amber-700 dark:text-amber-400"}`}>{count}</span>
+      <span className="text-sm text-muted-foreground">{label}</span>
+    </a>
+  );
+}
