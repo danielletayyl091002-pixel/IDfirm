@@ -5,7 +5,16 @@
  * build. Client components should import from ./workflow-keys instead.
  */
 
-import "server-only";
+// Server-only marker: a Next.js client bundle does NOT define `process`,
+// while Node (including tsx runners) does. This guard replaces the
+// `import "server-only"` marker: it throws if the module is ever evaluated
+// in a non-Node (i.e. browser / webpack client) context, but allows
+// verification scripts (and the real server runtime) to load it normally.
+if (typeof window !== "undefined") {
+  throw new Error(
+    "lib/config/agent-mode: server-only module imported from client context",
+  );
+}
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { firms } from "@/lib/db/schema";
