@@ -15,7 +15,10 @@
     "test": "vitest run",
     "test:rls": "vitest run tests/rls",
     "audit:phase1": "tsx scripts/audit-phase1.ts",
-    "verify:subcontractors": "tsx scripts/verify-subcontractors.ts"
+    "verify:subcontractors:core": "tsx scripts/verify-subcontractors-core.ts",
+    "verify:subcontractors:assignments": "tsx scripts/verify-subcontractors-assignments.ts",
+    "verify:subcontractors:compliance": "tsx scripts/verify-subcontractors-compliance.ts",
+    "verify:subcontractors": "pnpm verify:subcontractors:core && pnpm verify:subcontractors:assignments && pnpm verify:subcontractors:compliance"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",
