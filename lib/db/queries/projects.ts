@@ -2,11 +2,12 @@ import { and, asc, desc, eq, ilike, inArray, or, sql as dsql } from "drizzle-orm
 import { withFirm } from "@/lib/db/client";
 import {
   projects, projectMilestones, projectPhaseTransitions,
-  clients, events, users,
+  clients, events, users, permits,
 } from "@/lib/db/schema";
 import {
   type ProjectPhase, canTransitionTo, defaultMilestonesForPhase,
 } from "@/lib/project-execution/phases";
+import { PERMIT_BLOCKING_STATUSES } from "@/lib/permits/transitions";
 import { encodeCursor, decodeCursor, PAGE_SIZE, type Cursor } from "@/lib/validation/pagination";
 
 export type ProjectSort =
@@ -178,15 +179,29 @@ export async function transitionPhase(
   toPhase: ProjectPhase,
   userId: string,
   notes: string | null,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  override?: { reason: string } | null,
+): Promise<{ ok: true } | { ok: false; error: string; blockingPermits?: Array<{ id: string; permitType: string; status: string }> }> {
   return withFirm(firmId, async (tx) => {
     const [current] = await tx.select({
       id: projects.id, currentPhase: projects.currentPhase,
     }).from(projects).where(eq(projects.id, projectId));
     if (!current) return { ok: false as const, error: "project_not_found" };
 
-    const gate = canTransitionTo(current.currentPhase as ProjectPhase, toPhase);
-    if (!gate.ok) return { ok: false as const, error: gate.reason };
+    // Look up any permits in blocking status for the gate check.
+    const blocking = await tx.select({
+      id: permits.id, permitType: permits.permitType, status: permits.status,
+    }).from(permits).where(and(
+      eq(permits.projectId, projectId),
+      inArray(permits.status, PERMIT_BLOCKING_STATUSES),
+    ));
+
+    const gate = canTransitionTo(current.currentPhase as ProjectPhase, toPhase, {
+      blockingPermits: blocking.map((b) => ({ id: b.id, permitType: b.permitType, status: b.status })),
+      override: override ?? undefined,
+    });
+    if (!gate.ok) {
+      return { ok: false as const, error: gate.reason, blockingPermits: gate.blockingPermits };
+    }
 
     await tx.insert(projectPhaseTransitions).values({
       firmId, projectId,

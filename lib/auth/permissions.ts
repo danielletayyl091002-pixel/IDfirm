@@ -64,6 +64,14 @@ export const PERMISSIONS = {
 
   // ── Approvals ──────────────────────────────────────────────────────
   APPROVAL_VIEW_QUEUE:         ["owner", "senior_designer", "admin"],
+
+  // ── Permits (slice 3D.1) ───────────────────────────────────────────
+  PERMIT_VIEW:                 ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  PERMIT_CREATE:               ["owner", "senior_designer", "admin"],
+  PERMIT_EDIT_FORM:            ["owner", "senior_designer", "admin", DESIGNER_IF_OWNER],
+  PERMIT_SUBMIT:               ["owner", "senior_designer", "admin"],
+  PERMIT_RECORD_DECISION:      ["owner", "senior_designer", "admin"],
+  PERMIT_OVERRIDE_GATE:        ["owner"],
 } as const satisfies Record<string, readonly RoleOrMarker[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

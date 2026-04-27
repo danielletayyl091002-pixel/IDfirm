@@ -753,6 +753,9 @@ export const FIRM_SCOPED_TABLES = [
   "project_daily_logs",
   // Phase 3B
   "approvals",
+  // Phase 3D.1
+  "permits",
+  "permit_events",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
@@ -786,7 +789,106 @@ export const commsMessages = pgTable(
 );
 
 /** Tables with bespoke RLS policies — tested separately. */
-export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;
+export const BESPOKE_RLS_TABLES = ["report_definitions", "permit_requirements"] as const;
+
+// ─── 0017_permits ─────────────────────────────────────────────────────
+
+export const permitType = pgEnum("permit_type", [
+  "hdb_renovation_permit",
+  "hdb_permit_to_renovate",
+  "bca_building_plan",
+  "bca_building_works",
+  "mcst_approval",
+  "other",
+]);
+export type PermitType = (typeof permitType.enumValues)[number];
+
+export const permitStatus = pgEnum("permit_status", [
+  "not_required",
+  "required_not_started",
+  "drafting",
+  "pending_internal_review",
+  "submitted",
+  "approved",
+  "approved_with_conditions",
+  "rejected",
+  "resubmitted",
+  "expired",
+  "cancelled",
+]);
+export type PermitStatus = (typeof permitStatus.enumValues)[number];
+
+export const permits = pgTable(
+  "permits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    permitType: permitType("permit_type").notNull(),
+    status: permitStatus("status").notNull().default("required_not_started"),
+    rationale: text("rationale"),
+    triggeringScopeItems: jsonb("triggering_scope_items").notNull().default(sql`'[]'::jsonb`),
+    leadTimeDays: integer("lead_time_days"),
+    formTemplateId: uuid("form_template_id"),
+    formData: jsonb("form_data").notNull().default(sql`'{"values":{},"autofilled":{}}'::jsonb`),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    submittedByUserId: uuid("submitted_by_user_id"),
+    submissionReference: text("submission_reference"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    expiryDate: date("expiry_date"),
+    decisionNotes: text("decision_notes"),
+    conditions: text("conditions"),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("permits_status_idx").on(t.firmId, t.status),
+    index("permits_project_idx").on(t.firmId, t.projectId),
+  ]
+);
+
+export const permitRequirements = pgTable(
+  "permit_requirements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").references(() => firms.id, { onDelete: "cascade" }),
+    propertyType: text("property_type").notNull(),
+    permitType: permitType("permit_type").notNull(),
+    scopeKeywords: text("scope_keywords").array().notNull().default(sql`ARRAY[]::text[]`),
+    rationale: text("rationale").notNull(),
+    leadTimeDays: integer("lead_time_days").notNull().default(14),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index("permit_requirements_lookup_idx").on(t.propertyType, t.permitType, t.isActive)]
+);
+
+export const permitFormTemplates = pgTable(
+  "permit_form_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    permitType: permitType("permit_type").notNull(),
+    version: text("version").notNull().default("v1"),
+    fieldDefinitions: jsonb("field_definitions").notNull().default(sql`'[]'::jsonb`),
+    markdownTemplate: text("markdown_template").notNull().default(""),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  }
+);
+
+export const permitEvents = pgTable(
+  "permit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    permitId: uuid("permit_id").notNull(),
+    eventType: text("event_type").notNull(),
+    actorUserId: uuid("actor_user_id"),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("permit_events_permit_idx").on(t.firmId, t.permitId, t.occurredAt)]
+);
 
 // ─── 0015_roles_permissions_approvals ────────────────────────────────
 

@@ -37,6 +37,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/dashboard/leads", name: "Leads", icon: Users },
       { href: "/dashboard/clients", name: "Clients", icon: Users2 },
       { href: "/dashboard/projects", name: "Projects", icon: FolderKanban },
+      { href: "/dashboard/permits", name: "Permits", icon: ShieldCheck, badgeKey: "permits", requiresPermission: "PERMIT_VIEW" },
       { href: "/dashboard/quotes", name: "Quotes", icon: FileSignature },
       {
         href: "/dashboard/procurement", name: "Procurement", icon: ShoppingCart,

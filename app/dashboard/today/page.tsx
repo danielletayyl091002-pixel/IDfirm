@@ -13,6 +13,9 @@ import { ScheduleSection } from "./_sections/schedule-section";
 import { MyWorkSection } from "./_sections/my-work-section";
 import { FirmSignalsSection } from "./_sections/firm-signals-section";
 import { ActivitySection } from "./_sections/activity-section";
+import { PermitsSection } from "./_sections/permits-section";
+import { hasPermission } from "@/lib/auth/permissions";
+import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +24,21 @@ export default async function TodayPage() {
   if (!s) redirect("/login");
 
   const view = await getTodayViewForUser(s.firmId, s.id, s.role);
+
+  const canViewPermits = hasPermission(s, "PERMIT_VIEW");
+  const [overduePermits, expiringPermits] = canViewPermits
+    ? await Promise.all([getOverduePermits(s.firmId), getPermitsExpiringWithin(s.firmId, 30)])
+    : [[], []];
+  const permitsNeedingAttention = (() => {
+    const seen = new Set<string>();
+    const out: typeof overduePermits = [];
+    for (const r of [...overduePermits, ...expiringPermits]) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      out.push(r);
+    }
+    return out;
+  })();
 
   const firstName = s.name.split(" ")[0] ?? s.name;
   const now = new Date();
@@ -90,6 +108,7 @@ export default async function TodayPage() {
       />
       <CommsSection rows={view.unrespondedClientMessages} />
       <ScheduleSection visits={view.todaysSiteVisits} needLogs={view.projectsNeedingDailyLog} />
+      <PermitsSection rows={permitsNeedingAttention} />
       <MyWorkSection view={view} />
       {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
         <FirmSignalsSection metrics={view.firmMetrics} />

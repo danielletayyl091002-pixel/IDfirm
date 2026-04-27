@@ -98,7 +98,21 @@ export function getPreviousPhase(current: ProjectPhase): ProjectPhase | null {
  *   • Cannot reach handover without having progressed past installation.
  *   • Any non-closed phase can jump directly to closed (cancellation).
  */
-export function canTransitionTo(from: ProjectPhase, to: ProjectPhase): { ok: true } | { ok: false; reason: string } {
+/**
+ * Optional permit-state context — pure function stays DB-free, but callers
+ * (server actions) supply blockingPermits computed via
+ * lib/db/queries/permits#getBlockingPermitsForProject so the gate fires.
+ */
+export type PhaseTransitionContext = {
+  blockingPermits?: Array<{ id: string; permitType: string; status: string }>;
+  override?: { reason: string };
+};
+
+export function canTransitionTo(
+  from: ProjectPhase,
+  to: ProjectPhase,
+  ctx: PhaseTransitionContext = {},
+): { ok: true } | { ok: false; reason: string; blockingPermits?: Array<{ id: string; permitType: string; status: string }> } {
   if (from === to) return { ok: false, reason: "already_in_phase" };
   if (from === "closed") return { ok: false, reason: "closed_projects_are_terminal" };
   if (to === "closed") return { ok: true };
@@ -119,6 +133,19 @@ export function canTransitionTo(from: ProjectPhase, to: ProjectPhase): { ok: tru
   // Construction phases (demolition onward) require permit_submission or later.
   if (toI >= demolitionI && fromI < permitI) {
     return { ok: false, reason: "construction_requires_permit_phase_first" };
+  }
+
+  // Permits gate: cannot enter demolition (or beyond) while any permit is in
+  // a blocking status (required_not_started / rejected) — unless the caller
+  // provided an explicit override (their permission was checked upstream).
+  if (toI >= demolitionI && (ctx.blockingPermits?.length ?? 0) > 0) {
+    if (!ctx.override?.reason || ctx.override.reason.trim().length === 0) {
+      return {
+        ok: false,
+        reason: "permits_blocking",
+        blockingPermits: ctx.blockingPermits,
+      };
+    }
   }
 
   // Handover requires having been at or past installation.

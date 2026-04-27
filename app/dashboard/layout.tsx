@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription, SheetTrigger } from 
 import { Button } from "@/components/ui/button";
 import { countMyOverdue, countMyToday } from "@/lib/db/queries/tasks";
 import { countPendingForUser } from "@/lib/db/queries/approvals";
+import { countPermitsNeedingAttention } from "@/lib/db/queries/permits";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { hasPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db/client";
@@ -28,11 +29,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const currentUser = { id: session.userId, role };
 
   // Fetch sidebar badges — overdue takes priority (red), else today count (emerald).
-  const [overdue, today, pendingApprovals] = await Promise.all([
+  const [overdue, today, pendingApprovals, permitsNeedingAttention] = await Promise.all([
     countMyOverdue(session.firmId, session.userId),
     countMyToday(session.firmId, session.userId),
     hasPermission(currentUser, "APPROVAL_VIEW_QUEUE")
       ? countPendingForUser(session.firmId, session.userId)
+      : Promise.resolve(0),
+    hasPermission(currentUser, "PERMIT_VIEW")
+      ? countPermitsNeedingAttention(session.firmId)
       : Promise.resolve(0),
   ]);
   // Today badge = any action-required count > 0 (overdue tasks OR pending
@@ -49,6 +53,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         ? { count: today, tone: "emerald" }
         : undefined,
     approvals: pendingApprovals > 0 ? { count: pendingApprovals, tone: "emerald" } : undefined,
+    permits: permitsNeedingAttention > 0 ? { count: permitsNeedingAttention, tone: "red" } : undefined,
   };
   // Silence imports whose use depends on feature flags.
   void sessionWithRole;

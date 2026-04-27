@@ -80,7 +80,7 @@ async function seedFirm(opts: {
                          status, qualified_at, assigned_to)
       VALUES (${opts.firmId}, 'web',
               ${tx.json({ note: "seed" })},
-              'hdb', '4-room full reno',
+              'hdb', '4-room full renovation: hack one wall, tiling, electrical rewire, plumbing rework, flooring',
               ${opts.budgetMinCents}, ${opts.budgetMaxCents},
               '3 months', 'qualified', now(), ${designer!.id})
       RETURNING id
@@ -395,6 +395,90 @@ async function seedFirm(opts: {
         WHERE firm_id=${opts.firmId} AND body LIKE '[3C] Hi, can we upgrade%'
       )
     `;
+
+    // ─── Slice 3D.1: Permits seed (idempotent by project_id, permit_type) ──
+    // 1) Detect on every project that has a lead with property_type+scope.
+    const allProjects = await tx<{ id: string; lead_id: string | null }[]>`
+      SELECT id, lead_id FROM projects WHERE firm_id=${opts.firmId}
+    `;
+    for (const p of allProjects) {
+      if (!p.lead_id) continue;
+      const [leadRow] = await tx<{ pt: string | null; ss: string | null }[]>`
+        SELECT property_type::text AS pt, scope_summary AS ss FROM leads WHERE id=${p.lead_id}
+      `;
+      if (!leadRow || !leadRow.pt) continue;
+      const rules = await tx<{ permit_type: string; rationale: string; lead_time_days: number; scope_keywords: string[] }[]>`
+        SELECT permit_type::text, rationale, lead_time_days, scope_keywords
+        FROM permit_requirements
+        WHERE is_active = true
+          AND (property_type = ${leadRow.pt} OR property_type = 'any')
+      `;
+      const scope = (leadRow.ss ?? "").toLowerCase();
+      for (const r of rules) {
+        const triggers = r.scope_keywords.filter((k) => k && scope.includes(k.toLowerCase()));
+        if (triggers.length === 0) continue;
+        await tx`
+          INSERT INTO permits (firm_id, project_id, permit_type, status, rationale,
+                                triggering_scope_items, lead_time_days)
+          SELECT ${opts.firmId}, ${p.id}, ${r.permit_type}::permit_type, 'required_not_started',
+                 ${r.rationale}, ${tx.json(triggers.map((t) => "scope:" + t))}::jsonb, ${r.lead_time_days}
+          WHERE NOT EXISTS (
+            SELECT 1 FROM permits WHERE firm_id=${opts.firmId} AND project_id=${p.id}
+              AND permit_type=${r.permit_type}::permit_type
+          )
+        `;
+        await tx`
+          INSERT INTO permit_events (firm_id, permit_id, event_type, payload)
+          SELECT ${opts.firmId}, p.id, 'detected',
+                 ${tx.json({ rationale: r.rationale, seed: true })}::jsonb
+          FROM permits p
+          WHERE p.firm_id=${opts.firmId} AND p.project_id=${p.id}
+            AND p.permit_type=${r.permit_type}::permit_type
+            AND NOT EXISTS (
+              SELECT 1 FROM permit_events WHERE permit_id=p.id AND event_type='detected'
+            )
+        `;
+      }
+    }
+
+    // 2) Pick one project, advance one permit to 'submitted' >7d ago.
+    await tx`
+      UPDATE permits SET status='submitted',
+        submitted_at=(now() - INTERVAL '8 days'),
+        submission_reference=${"REF-" + opts.slug.slice(0,5).toUpperCase()},
+        updated_at=now()
+      WHERE id IN (
+        SELECT id FROM permits
+        WHERE firm_id=${opts.firmId} AND status='required_not_started'
+        ORDER BY created_at ASC LIMIT 1
+      )
+    `;
+
+    // 3) Pick one project, set permit 'approved' with expiry 25 days from today.
+    await tx`
+      UPDATE permits SET status='approved',
+        decided_at=now(),
+        expiry_date=(CURRENT_DATE + INTERVAL '25 days')::date,
+        decision_notes='Seed-approved with expiry inside 30-day attention window.',
+        updated_at=now()
+      WHERE id IN (
+        SELECT id FROM permits
+        WHERE firm_id=${opts.firmId} AND status='required_not_started'
+        ORDER BY created_at ASC LIMIT 1
+      )
+    `;
+
+    // 4) Warn for projects in demolition+ without permits (no auto-create).
+    const advanced = await tx<{ id: string; name: string }[]>`
+      SELECT id, name FROM projects
+      WHERE firm_id=${opts.firmId}
+        AND current_phase IN ('demolition','carpentry','tiling_flooring','plumbing','electrical','painting','finishing','installation')
+        AND NOT EXISTS (SELECT 1 FROM permits WHERE project_id=projects.id)
+    `;
+    if (advanced.length > 0) {
+      console.warn(`[seed:permits] ${opts.slug}: ${advanced.length} advanced-phase project(s) without permits — manual review needed:`,
+        advanced.map((a) => a.name));
+    }
   });
 }
 

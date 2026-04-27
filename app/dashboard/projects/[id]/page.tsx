@@ -23,6 +23,10 @@ import { listLogsForProject } from "@/lib/db/queries/daily-logs";
 import { getProjectMetrics } from "@/lib/db/queries/metrics";
 import { DailyLogsPanel } from "./daily-logs-panel";
 import { LinkedEntitiesPanel } from "@/components/linked-entities/linked-panel";
+import { listPermitsForProject } from "@/lib/db/queries/permits";
+import { PermitsPanel } from "./permits-panel";
+import { hasPermission } from "@/lib/auth/permissions";
+import { sessionWithRole } from "@/lib/auth/with-permission";
 
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await getDevSession();
@@ -33,7 +37,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
   const { project, client, owner, supervisor, milestones, transitions, quotes, contracts, invoices, events } = data;
 
-  const [notes, tasks, currentTags, firmTags, firmUsers, dailyLogs, metrics] = await Promise.all([
+  const [notes, tasks, currentTags, firmTags, firmUsers, dailyLogs, metrics, projectPermits, sessionForPerms] = await Promise.all([
     listNotesForEntity(s.firmId, "project", id),
     listTasksForEntity(s.firmId, "project", id),
     listTagsForEntity(s.firmId, "project", id),
@@ -41,7 +45,11 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     listFirmUsersBasic(s.firmId),
     listLogsForProject(s.firmId, id),
     getProjectMetrics(s.firmId, id),
+    listPermitsForProject(s.firmId, id),
+    sessionWithRole().catch(() => null),
   ]);
+  const canCreatePermit = sessionForPerms ? hasPermission(sessionForPerms, "PERMIT_CREATE") : false;
+  const canViewPermits = sessionForPerms ? hasPermission(sessionForPerms, "PERMIT_VIEW") : false;
   const userOptions = firmUsers.map((u) => ({ id: u.id, name: u.name }));
 
   // Derived stats.
@@ -179,6 +187,15 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               />
             </ContentCardBody>
           </ContentCard>
+
+          {canViewPermits && (
+            <ContentCard>
+              <ContentCardHeader title="Permits" subtitle={`${projectPermits.length} permit${projectPermits.length === 1 ? "" : "s"}`} />
+              <ContentCardBody>
+                <PermitsPanel projectId={id} initialPermits={projectPermits} canCreate={canCreatePermit} />
+              </ContentCardBody>
+            </ContentCard>
+          )}
 
           {/* Linked quotes / contracts / invoices */}
           {(quotes.length > 0 || contracts.length > 0 || invoices.length > 0) && (
