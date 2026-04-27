@@ -82,6 +82,25 @@ export const PERMISSIONS = {
   SUBCONTRACTOR_APPROVE_ASSIGNMENT: ["owner", "senior_designer"],
   SUBCONTRACTOR_RATE:               ["owner", "senior_designer", DESIGNER_IF_OWNER],
   SUBCONTRACTOR_RATE_CARD_EDIT:     ["owner", "senior_designer", "admin"],
+
+  // ── CaseTrust disputes (slice 3D.2-A) ──────────────────────────────
+  DISPUTE_VIEW:        ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  DISPUTE_RAISE:       ["owner", "senior_designer", "admin", DESIGNER_IF_OWNER],
+  DISPUTE_RESPOND:     ["owner", "senior_designer", "admin"],
+  DISPUTE_ESCALATE:    ["owner"],
+  DISPUTE_CLOSE:       ["owner", "senior_designer"],
+
+  // ── Deposit protection (slice 3D.2-A) ──────────────────────────────
+  DEPOSIT_RELEASE:     ["owner"],
+
+  // ── Workplace safety incidents (slice 3D.2-A) ──────────────────────
+  INCIDENT_REPORT:        ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  INCIDENT_INVESTIGATE:   ["owner", "senior_designer", "site_supervisor"],
+  INCIDENT_MOM_SUBMIT:    ["owner", "senior_designer", "admin"],
+
+  // ── MOM work permits on workers (slice 3D.2-A) ─────────────────────
+  WORK_PERMIT_VIEW:    ["owner", "senior_designer", "admin", "site_supervisor"],
+  WORK_PERMIT_EDIT:    ["owner", "senior_designer", "admin"],
 } as const satisfies Record<string, readonly RoleOrMarker[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

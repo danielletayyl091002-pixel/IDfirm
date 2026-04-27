@@ -40,6 +40,8 @@ async function check1_rls() {
       "subcontractors","subcontractor_workers","subcontractor_rate_cards",
       "subcontractor_project_assignments","subcontractor_availability",
       "subcontractor_compliance_docs","subcontractor_ratings","subcontractor_metrics",
+      "casetrust_disputes","deposit_protections","deposit_release_milestones",
+      "workplace_incidents",
     ];
 
     const missing: string[] = [];

@@ -819,6 +819,12 @@ export const FIRM_SCOPED_TABLES = [
   "subcontractor_availability",
   "subcontractor_compliance_docs",
   "subcontractor_ratings",
+  // Phase 3D.2-A (CaseTrust + MOM + safety)
+  "casetrust_disputes",
+  "dispute_events",
+  "deposit_protections",
+  "deposit_release_milestones",
+  "workplace_incidents",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
@@ -827,6 +833,7 @@ export const NON_ID_FIRM_SCOPED_TABLES = [
   "vendor_metrics", "client_metrics", "project_metrics", "designer_metrics",
   "contractor_project_access",
   "subcontractor_metrics",
+  "incident_attachments",
 ] as const;
 
 export const commsMessages = pgTable(
@@ -1001,6 +1008,19 @@ export type SubcontractorEngagementStatus = (typeof subcontractorEngagementStatu
 export const workerStatus = pgEnum("worker_status", ["active", "on_leave", "terminated"]);
 export type WorkerStatus = (typeof workerStatus.enumValues)[number];
 
+// ─── 0020_casetrust_mom_safety enums (declared early so worker table refs them) ──
+export const workPermitType = pgEnum("work_permit_type", [
+  "citizen", "pr", "s_pass", "work_permit",
+  "employment_pass", "not_applicable", "other",
+]);
+export type WorkPermitType = (typeof workPermitType.enumValues)[number];
+
+export const workPermitStatus = pgEnum("work_permit_status", [
+  "valid", "expiring_soon", "expired",
+  "pending_renewal", "cancelled", "not_applicable",
+]);
+export type WorkPermitStatus = (typeof workPermitStatus.enumValues)[number];
+
 export const subcontractors = pgTable(
   "subcontractors",
   {
@@ -1021,6 +1041,9 @@ export const subcontractors = pgTable(
     blacklistedAt: timestamp("blacklisted_at", { withTimezone: true }),
     blacklistedByUserId: uuid("blacklisted_by_user_id"),
     createdByUserId: uuid("created_by_user_id"),
+    // 0020 — BizSAFE
+    bizsafeLevel: text("bizsafe_level"),
+    bizsafeExpiryDate: date("bizsafe_expiry_date"),
     ...timestamps,
   },
   (t) => [
@@ -1044,6 +1067,15 @@ export const subcontractorWorkers = pgTable(
     hiredAt: date("hired_at"),
     terminatedAt: date("terminated_at"),
     notes: text("notes"),
+    // 0020 — MOM work permit + identity fields
+    nationality: text("nationality"),
+    nricOrFinMasked: text("nric_or_fin_masked"),
+    passportNumberMasked: text("passport_number_masked"),
+    workPermitType: workPermitType("work_permit_type").notNull().default("not_applicable"),
+    workPermitNumber: text("work_permit_number"),
+    workPermitExpiryDate: date("work_permit_expiry_date"),
+    workPermitStatus: workPermitStatus("work_permit_status").notNull().default("not_applicable"),
+    basicSalaryCents: bigint("basic_salary_cents", { mode: "number" }),
     ...timestamps,
   },
   (t) => [index("scw_sub_idx").on(t.firmId, t.subcontractorId, t.status)]
@@ -1410,4 +1442,165 @@ export const entityTags = pgTable(
     index("entity_tags_entity_idx").on(t.firmId, t.entityType, t.entityId),
     index("entity_tags_tag_idx").on(t.firmId, t.tagId),
   ]
+);
+
+
+// ─── 0020_casetrust_mom_safety ─────────────────────────────────────────
+
+export const disputeStatus = pgEnum("dispute_status", [
+  "raised", "under_review", "response_drafted",
+  "resolved_amicable", "escalated_to_casetrust", "closed",
+]);
+export type DisputeStatus = (typeof disputeStatus.enumValues)[number];
+
+export const disputeCategory = pgEnum("dispute_category", [
+  "workmanship_quality", "delay", "payment", "scope_change",
+  "material_substitution", "safety", "other",
+]);
+export type DisputeCategory = (typeof disputeCategory.enumValues)[number];
+
+export const depositProtectionStatus = pgEnum("deposit_protection_status", [
+  "not_applicable", "held_in_escrow", "partially_released",
+  "fully_released", "disputed", "forfeited",
+]);
+export type DepositProtectionStatus = (typeof depositProtectionStatus.enumValues)[number];
+
+export const incidentSeverity = pgEnum("incident_severity", [
+  "near_miss", "first_aid", "minor", "reportable", "major",
+]);
+export type IncidentSeverity = (typeof incidentSeverity.enumValues)[number];
+
+export const incidentStatus = pgEnum("incident_status", [
+  "reported", "under_investigation", "mom_submitted", "closed", "pending_action",
+]);
+export type IncidentStatus = (typeof incidentStatus.enumValues)[number];
+
+export const casetrustDisputes = pgTable(
+  "casetrust_disputes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    category: disputeCategory("category").notNull().default("other"),
+    status: disputeStatus("status").notNull().default("raised"),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    raisedAt: timestamp("raised_at", { withTimezone: true }).notNull().defaultNow(),
+    raisedByUserId: uuid("raised_by_user_id"),
+    raisedByParty: text("raised_by_party").notNull().default("firm"),
+    assignedToUserId: uuid("assigned_to_user_id"),
+    responseDraft: text("response_draft"),
+    responseSentAt: timestamp("response_sent_at", { withTimezone: true }),
+    responseSentByUserId: uuid("response_sent_by_user_id"),
+    resolutionSummary: text("resolution_summary"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
+    escalationReference: text("escalation_reference"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    amountInDisputeCents: bigint("amount_in_dispute_cents", { mode: "number" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("cd_firm_status_raised_idx").on(t.firmId, t.status, t.raisedAt),
+    index("cd_firm_project_status_idx").on(t.firmId, t.projectId, t.status),
+  ]
+);
+
+export const disputeEvents = pgTable(
+  "dispute_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    disputeId: uuid("dispute_id").notNull(),
+    eventType: text("event_type").notNull(),
+    fromStatus: disputeStatus("from_status"),
+    toStatus: disputeStatus("to_status"),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    actorUserId: uuid("actor_user_id"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("de_dispute_idx").on(t.firmId, t.disputeId, t.occurredAt)]
+);
+
+export const depositProtections = pgTable(
+  "deposit_protections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    protectionStatus: depositProtectionStatus("protection_status").notNull().default("not_applicable"),
+    totalDepositCents: bigint("total_deposit_cents", { mode: "number" }).notNull().default(0),
+    releasedCents: bigint("released_cents", { mode: "number" }).notNull().default(0),
+    forfeitedCents: bigint("forfeited_cents", { mode: "number" }).notNull().default(0),
+    escrowProvider: text("escrow_provider"),
+    escrowReference: text("escrow_reference"),
+    forfeitureReason: text("forfeiture_reason"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("dp_firm_idx").on(t.firmId, t.protectionStatus)]
+);
+
+export const depositReleaseMilestones = pgTable(
+  "deposit_release_milestones",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    depositProtectionId: uuid("deposit_protection_id").notNull(),
+    milestoneId: uuid("milestone_id").notNull(),
+    releasePctBps: integer("release_pct_bps").notNull(),
+    releaseAmountCents: bigint("release_amount_cents", { mode: "number" }).notNull().default(0),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releasedByUserId: uuid("released_by_user_id"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("drm_dp_idx").on(t.firmId, t.depositProtectionId)]
+);
+
+export const workplaceIncidents = pgTable(
+  "workplace_incidents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull().defaultNow(),
+    reportedByUserId: uuid("reported_by_user_id"),
+    severity: incidentSeverity("severity").notNull().default("minor"),
+    status: incidentStatus("status").notNull().default("reported"),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    locationAtSite: text("location_at_site"),
+    injuredPartyName: text("injured_party_name"),
+    injuredPartyRole: text("injured_party_role"),
+    injuredPartySubcontractorId: uuid("injured_party_subcontractor_id"),
+    immediateActionTaken: text("immediate_action_taken"),
+    rootCauseAnalysis: text("root_cause_analysis"),
+    correctiveActions: text("corrective_actions"),
+    momForm1aRequired: boolean("mom_form_1a_required").notNull().default(false),
+    momForm1aSubmittedAt: timestamp("mom_form_1a_submitted_at", { withTimezone: true }),
+    momForm1aReference: text("mom_form_1a_reference"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedByUserId: uuid("closed_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("wi_firm_status_idx").on(t.firmId, t.status, t.occurredAt),
+    index("wi_firm_project_idx").on(t.firmId, t.projectId, t.occurredAt),
+  ]
+);
+
+export const incidentAttachments = pgTable(
+  "incident_attachments",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    incidentId: uuid("incident_id").notNull(),
+    documentId: uuid("document_id").notNull(),
+    attachedAt: timestamp("attached_at", { withTimezone: true }).notNull().defaultNow(),
+    attachedByUserId: uuid("attached_by_user_id"),
+    caption: text("caption"),
+  },
+  (t) => [index("ia_firm_idx").on(t.firmId, t.incidentId)]
 );

@@ -113,6 +113,11 @@ function minimalInsert(table: string, firmId: string): string {
     subcontractor_availability: `INSERT INTO subcontractor_availability (firm_id, subcontractor_id, start_date, end_date, kind) VALUES ('${firmId}', '${newUuid}', '2026-04-01', '2026-04-02', 'available')`,
     subcontractor_compliance_docs: `INSERT INTO subcontractor_compliance_docs (firm_id, subcontractor_id, doc_type) VALUES ('${firmId}', '${newUuid}', 'bizfile')`,
     subcontractor_ratings: `INSERT INTO subcontractor_ratings (firm_id, subcontractor_id, assignment_id, rating) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 4)`,
+    casetrust_disputes: `INSERT INTO casetrust_disputes (firm_id, project_id, client_id, title, description) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 'rls-${Math.random()}', 'rls')`,
+    dispute_events: `INSERT INTO dispute_events (firm_id, dispute_id, event_type) VALUES ('${firmId}', '${newUuid}', 'dispute.note_added')`,
+    deposit_protections: `INSERT INTO deposit_protections (firm_id, project_id, total_deposit_cents) VALUES ('${firmId}', '${newUuid}', 100)`,
+    deposit_release_milestones: `INSERT INTO deposit_release_milestones (firm_id, deposit_protection_id, milestone_id, release_pct_bps) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 1000)`,
+    workplace_incidents: `INSERT INTO workplace_incidents (firm_id, project_id, severity, title, description) VALUES ('${firmId}', '${newUuid}', 'minor', 'rls-${Math.random()}', 'rls')`,
   };
   const stmt = rows[table];
   if (!stmt) throw new Error(`minimalInsert: no template for ${table}`);
@@ -227,7 +232,7 @@ describe("RLS isolation — FORCE + current_firm_id()", () => {
         const ids = bRows[t] ?? [];
         if (ids.length === 0) continue;
         const idList = ids.map((i) => `'${i}'`).join(",");
-        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs", "firm_contract_templates"].includes(t)
+        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs", "firm_contract_templates", "dispute_events"].includes(t)
           ? "firm_id"
           : "updated_at";
         const assignment = col === "firm_id"
@@ -452,6 +457,49 @@ describe("RLS isolation — slice 3E subcontractor tables", () => {
       const idList = aRows.map((r) => `'${r.subcontractor_id}'`).join(",");
       const rows = await tx.unsafe(
         `SELECT count(*)::int AS n FROM subcontractor_metrics WHERE subcontractor_id IN (${idList})`,
+      );
+      return (rows[0] as unknown as { n: number }).n;
+    });
+    expect(seen).toBe(0);
+  });
+});
+
+// ─── Slice 3D.2-A: per-table cross-firm SELECT denial ─────────────────────
+const CASETRUST_TABLES = [
+  "casetrust_disputes",
+  "dispute_events",
+  "deposit_protections",
+  "deposit_release_milestones",
+  "workplace_incidents",
+] as const;
+
+describe("RLS isolation — slice 3D.2-A CaseTrust + MOM + safety tables", () => {
+  for (const t of CASETRUST_TABLES) {
+    it(`${t}: Firm B cannot SELECT Firm A rows by direct PK lookup`, async () => {
+      const aIds = await asFirm(FIRM_A, async (tx) => {
+        const rows = await tx.unsafe(`SELECT id FROM ${t} LIMIT 5`);
+        return (rows as unknown as { id: string }[]).map((r) => r.id);
+      });
+      expect(aIds.length, `${t}: seed must populate at least 1 Firm A row`).toBeGreaterThanOrEqual(1);
+      const seen = await asFirm(FIRM_B, async (tx) => {
+        const idList = aIds.map((i) => `'${i}'`).join(",");
+        const rows = await tx.unsafe(`SELECT count(*)::int AS n FROM ${t} WHERE id IN (${idList})`);
+        return (rows[0] as unknown as { n: number }).n;
+      });
+      expect(seen, `${t}: Firm B leaked Firm A rows`).toBe(0);
+    });
+  }
+
+  it("incident_attachments: Firm B cannot SELECT Firm A composite-PK rows", async () => {
+    const aRows = await asFirm(FIRM_A, async (tx) =>
+      tx.unsafe(`SELECT incident_id, document_id FROM incident_attachments LIMIT 5`),
+    ) as unknown as { incident_id: string; document_id: string }[];
+    expect(aRows.length, "seed must populate >= 1 Firm A incident_attachment").toBeGreaterThanOrEqual(1);
+    const seen = await asFirm(FIRM_B, async (tx) => {
+      const conds = aRows.map((r) =>
+        `(incident_id = '${r.incident_id}' AND document_id = '${r.document_id}')`).join(" OR ");
+      const rows = await tx.unsafe(
+        `SELECT count(*)::int AS n FROM incident_attachments WHERE ${conds}`,
       );
       return (rows[0] as unknown as { n: number }).n;
     });

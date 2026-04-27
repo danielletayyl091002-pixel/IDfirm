@@ -18,7 +18,9 @@
     "verify:subcontractors:core": "tsx scripts/verify-subcontractors-core.ts",
     "verify:subcontractors:assignments": "tsx scripts/verify-subcontractors-assignments.ts",
     "verify:subcontractors:compliance": "tsx scripts/verify-subcontractors-compliance.ts",
-    "verify:subcontractors": "pnpm verify:subcontractors:core && pnpm verify:subcontractors:assignments && pnpm verify:subcontractors:compliance"
+    "verify:subcontractors": "pnpm verify:subcontractors:core && pnpm verify:subcontractors:assignments && pnpm verify:subcontractors:compliance",
+    "verify:disputes": "tsx scripts/verify-disputes.ts",
+    "verify:mom-safety": "tsx scripts/verify-mom-safety.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

@@ -199,3 +199,28 @@ export async function markBlackoutAction(
     return { id: r.id };
   });
 }
+
+// ── 0020 work-permit (slice 3D.2-A) ─────────────────────────────────
+import {
+  updateWorkPermit as qUpdateWorkPermit,
+  bulkRefreshStatuses as qBulkRefresh,
+  type UpdatePermitInput,
+} from "@/lib/db/queries/work-permits";
+
+export async function updateWorkPermitAction(
+  workerId: string, subId: string, input: UpdatePermitInput,
+) {
+  return withPermission("WORK_PERMIT_EDIT", {}, async (s) => {
+    const r = await qUpdateWorkPermit(s.firmId, workerId, input, s.id);
+    bumpSub(subId);
+    return r;
+  });
+}
+
+export async function bulkRefreshWorkPermitsAction() {
+  return withPermission("WORK_PERMIT_EDIT", {}, async (s) => {
+    const r = await qBulkRefresh(s.firmId);
+    revalidatePath("/dashboard/subcontractors");
+    return r;
+  });
+}

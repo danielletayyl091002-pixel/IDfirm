@@ -754,6 +754,174 @@ async function seedFirm(opts: {
               last_assignment_at=EXCLUDED.last_assignment_at
       `;
     }
+
+    // ─── Slice 3D.2-A: CaseTrust + MOM + safety seed (idempotent) ────
+    // 1) Pick the primary project for this firm.
+    const [primaryProj] = await tx<{ id: string; clientId: string }[]>`
+      SELECT id, client_id AS "clientId" FROM projects
+      WHERE firm_id = ${opts.firmId} AND name = ${opts.clientName + " Residence"}
+      LIMIT 1
+    `;
+    if (primaryProj) {
+      // Disputes — one per firm in 'raised' state.
+      const [dispute] = await tx<{ id: string }[]>`
+        WITH ins AS (
+          INSERT INTO casetrust_disputes (firm_id, project_id, client_id, category,
+                                          status, title, description, raised_by_party,
+                                          amount_in_dispute_cents)
+          SELECT ${opts.firmId}, ${primaryProj.id}, ${primaryProj.clientId},
+                 'workmanship_quality'::dispute_category, 'raised'::dispute_status,
+                 ${"[3D.2] Tile alignment dispute (" + opts.slug + ")"},
+                 'Client raised concern over tile alignment in master bath.', 'client',
+                 250000
+          WHERE NOT EXISTS (
+            SELECT 1 FROM casetrust_disputes
+            WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+              AND title=${"[3D.2] Tile alignment dispute (" + opts.slug + ")"}
+          )
+          RETURNING id
+        )
+        SELECT id FROM ins
+        UNION ALL
+        SELECT id FROM casetrust_disputes
+        WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+          AND title=${"[3D.2] Tile alignment dispute (" + opts.slug + ")"}
+        LIMIT 1
+      `;
+      if (dispute) {
+        await tx`
+          INSERT INTO dispute_events (firm_id, dispute_id, event_type, to_status, payload)
+          SELECT ${opts.firmId}, ${dispute.id}, 'dispute.raised', 'raised'::dispute_status,
+                 ${tx.json({ note: "seed" })}
+          WHERE NOT EXISTS (
+            SELECT 1 FROM dispute_events
+            WHERE firm_id=${opts.firmId} AND dispute_id=${dispute.id} AND event_type='dispute.raised'
+          )
+        `;
+      }
+
+      // Deposit protection on the primary project.
+      const [protection] = await tx<{ id: string }[]>`
+        WITH ins AS (
+          INSERT INTO deposit_protections (firm_id, project_id, protection_status,
+                                           total_deposit_cents, escrow_provider, escrow_reference)
+          SELECT ${opts.firmId}, ${primaryProj.id}, 'held_in_escrow'::deposit_protection_status,
+                 1000000, 'CaseTrust Escrow', ${"CT-ESC-" + opts.slug}
+          WHERE NOT EXISTS (
+            SELECT 1 FROM deposit_protections
+            WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+          )
+          RETURNING id
+        )
+        SELECT id FROM ins
+        UNION ALL
+        SELECT id FROM deposit_protections
+        WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+        LIMIT 1
+      `;
+      // Wire one schedule entry to an existing milestone — ensure at least one exists.
+      if (protection) {
+        await tx`
+          INSERT INTO project_milestones (firm_id, project_id, phase, milestone_type, title, target_date, status)
+          SELECT ${opts.firmId}, ${primaryProj.id}, 'permit_submission'::project_phase,
+                 'permit_filed'::milestone_type, '[3D.2] Deposit-release milestone (seed)',
+                 (CURRENT_DATE + 30), 'pending'::milestone_status
+          WHERE NOT EXISTS (
+            SELECT 1 FROM project_milestones
+            WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+              AND title='[3D.2] Deposit-release milestone (seed)'
+          )
+        `;
+        const [aMilestone] = await tx<{ id: string }[]>`
+          SELECT id FROM project_milestones
+          WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+          ORDER BY sort_order ASC LIMIT 1
+        `;
+        if (aMilestone) {
+          await tx`
+            INSERT INTO deposit_release_milestones (firm_id, deposit_protection_id, milestone_id,
+                                                    release_pct_bps, release_amount_cents)
+            SELECT ${opts.firmId}, ${protection.id}, ${aMilestone.id}, 5000, 500000
+            WHERE NOT EXISTS (
+              SELECT 1 FROM deposit_release_milestones
+              WHERE firm_id=${opts.firmId} AND deposit_protection_id=${protection.id}
+                AND milestone_id=${aMilestone.id}
+            )
+          `;
+        }
+      }
+
+      // Workplace incident — one minor, plus an attachment to an existing document.
+      const [incident] = await tx<{ id: string }[]>`
+        WITH ins AS (
+          INSERT INTO workplace_incidents (firm_id, project_id, severity, status,
+                                            title, description, location_at_site,
+                                            mom_form_1a_required)
+          SELECT ${opts.firmId}, ${primaryProj.id}, 'minor'::incident_severity,
+                 'reported'::incident_status,
+                 ${"[3D.2] Minor cut on hand (" + opts.slug + ")"},
+                 'Worker sustained a minor cut while handling tile offcut. First-aid administered on site.',
+                 'master bathroom', false
+          WHERE NOT EXISTS (
+            SELECT 1 FROM workplace_incidents
+            WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+              AND title=${"[3D.2] Minor cut on hand (" + opts.slug + ")"}
+          )
+          RETURNING id
+        )
+        SELECT id FROM ins
+        UNION ALL
+        SELECT id FROM workplace_incidents
+        WHERE firm_id=${opts.firmId} AND project_id=${primaryProj.id}
+          AND title=${"[3D.2] Minor cut on hand (" + opts.slug + ")"}
+        LIMIT 1
+      `;
+      if (incident) {
+        const [doc] = await tx<{ id: string }[]>`
+          SELECT id FROM documents WHERE firm_id=${opts.firmId} ORDER BY created_at ASC LIMIT 1
+        `;
+        if (doc) {
+          await tx`
+            INSERT INTO incident_attachments (firm_id, incident_id, document_id, caption)
+            SELECT ${opts.firmId}, ${incident.id}, ${doc.id}, 'site photo'
+            WHERE NOT EXISTS (
+              SELECT 1 FROM incident_attachments
+              WHERE firm_id=${opts.firmId} AND incident_id=${incident.id} AND document_id=${doc.id}
+            )
+          `;
+        }
+      }
+    }
+
+    // 2) Set MOM work-permit fields on a couple of workers.
+    await tx`
+      UPDATE subcontractor_workers SET
+        nationality = 'Bangladeshi',
+        work_permit_type = 'work_permit'::work_permit_type,
+        work_permit_number = 'WP' || substr(id::text, 1, 6),
+        work_permit_expiry_date = (CURRENT_DATE + 60),
+        work_permit_status = 'valid'::work_permit_status,
+        passport_number_masked = '***1234',
+        basic_salary_cents = 180000,
+        updated_at = now()
+      WHERE firm_id = ${opts.firmId}
+        AND work_permit_type = 'not_applicable'::work_permit_type
+        AND id IN (
+          SELECT id FROM subcontractor_workers
+          WHERE firm_id = ${opts.firmId}
+          ORDER BY created_at ASC LIMIT 2
+        )
+    `;
+    // BizSAFE on first sub.
+    await tx`
+      UPDATE subcontractors SET
+        bizsafe_level = 'level_3',
+        bizsafe_expiry_date = (CURRENT_DATE + 365),
+        updated_at = now()
+      WHERE firm_id = ${opts.firmId}
+        AND bizsafe_level IS NULL
+        AND id = (SELECT id FROM subcontractors WHERE firm_id=${opts.firmId} ORDER BY created_at ASC LIMIT 1)
+    `;
   });
 }
 

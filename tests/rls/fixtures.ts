@@ -42,9 +42,18 @@ export const FIRM_SCOPED_TABLES = [
   "subcontractor_availability",
   "subcontractor_compliance_docs",
   "subcontractor_ratings",
+  // ── Slice 3D.2-A: CaseTrust + MOM + safety ──────────────────────
+  // NOTE: dispute_events is append-only (SELECT+INSERT only), tested via
+  // per-table SELECT denial below; not included here so Cases C/F skip it.
+  "casetrust_disputes",
+  "deposit_protections",
+  "deposit_release_milestones",
+  "workplace_incidents",
 ] as const;
 
-export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences", "subcontractor_metrics"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = [
+  "number_sequences", "subcontractor_metrics", "incident_attachments",
+] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;
