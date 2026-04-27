@@ -75,21 +75,32 @@ async function seedFirm(opts: {
     `;
 
     const [lead] = await tx<{ id: string }[]>`
-      INSERT INTO leads (firm_id, source, raw_input, property_type, scope_summary,
+      INSERT INTO leads (firm_id, source, raw_input,
+                         property_category, hdb_subtype, hdb_room_type,
+                         floor_area_sqft, tenure, mop_status,
+                         scope_summary,
                          budget_band_min_cents, budget_band_max_cents, timeline,
                          status, qualified_at, assigned_to)
       VALUES (${opts.firmId}, 'web',
-              ${tx.json({ note: "seed" })},
-              'hdb', '4-room full renovation: hack one wall, tiling, electrical rewire, plumbing rework, flooring',
+              ${tx.json({ note: "seed", name: "Mr Tan", email: "client@example.sg", phone: "+6591234567", propertyAddress: "Blk 123 Demo Ave #10-01" })},
+              'hdb'::property_category,
+              'resale'::hdb_subtype,
+              'four_room'::hdb_room_type,
+              1000, 'leasehold_99'::tenure_type, 'past_mop',
+              '4-room full renovation: hack one wall, tiling, electrical rewire, plumbing rework, flooring',
               ${opts.budgetMinCents}, ${opts.budgetMaxCents},
               '3 months', 'qualified', now(), ${designer!.id})
       RETURNING id
     `;
 
     const [project] = await tx<{ id: string }[]>`
-      INSERT INTO projects (firm_id, lead_id, client_id, name, property_address, status)
+      INSERT INTO projects (firm_id, lead_id, client_id, name, property_address, status,
+                             property_category, hdb_subtype, hdb_room_type,
+                             floor_area_sqft, tenure, mop_status)
       VALUES (${opts.firmId}, ${lead!.id}, ${client1!.id},
-              ${opts.clientName + " Residence"}, 'Blk 123 Demo Ave #10-01', 'active')
+              ${opts.clientName + " Residence"}, 'Blk 123 Demo Ave #10-01', 'active',
+              'hdb'::property_category, 'resale'::hdb_subtype, 'four_room'::hdb_room_type,
+              1000, 'leasehold_99'::tenure_type, 'past_mop')
       RETURNING id
     `;
 
@@ -310,9 +321,11 @@ async function seedFirm(opts: {
     } else {
       const [p3c] = await tx<{ id: string }[]>`
         INSERT INTO projects (firm_id, client_id, name, property_address, status,
-                              current_phase, owner_user_id)
+                              current_phase, owner_user_id, property_category,
+                              hdb_subtype, hdb_room_type)
         VALUES (${opts.firmId}, ${client1!.id}, '[3C] Designer-owned project',
-                'Blk 321 3C Ave #03-03', 'active', 'carpentry', ${designer!.id})
+                'Blk 321 3C Ave #03-03', 'active', 'carpentry', ${designer!.id},
+                'condo'::property_category, 'not_applicable'::hdb_subtype, 'not_applicable'::hdb_room_type)
         RETURNING id
       `;
       ownedProjectId = p3c!.id;
@@ -396,24 +409,29 @@ async function seedFirm(opts: {
       )
     `;
 
-    // ─── Slice 3D.1: Permits seed (idempotent by project_id, permit_type) ──
-    // 1) Detect on every project that has a lead with property_type+scope.
-    const allProjects = await tx<{ id: string; lead_id: string | null }[]>`
-      SELECT id, lead_id FROM projects WHERE firm_id=${opts.firmId}
+    // ─── Slice 3D.1 + 3D.1.5: Permits seed (idempotent by project_id, permit_type) ──
+    // Detect on every project. Derive the legacy bucket from property_category.
+    const allProjects = await tx<{ id: string; pc: string; ss: string | null }[]>`
+      SELECT p.id, p.property_category::text AS pc, l.scope_summary AS ss
+      FROM projects p
+      LEFT JOIN leads l ON l.id = p.lead_id
+      WHERE p.firm_id=${opts.firmId}
     `;
     for (const p of allProjects) {
-      if (!p.lead_id) continue;
-      const [leadRow] = await tx<{ pt: string | null; ss: string | null }[]>`
-        SELECT property_type::text AS pt, scope_summary AS ss FROM leads WHERE id=${p.lead_id}
-      `;
-      if (!leadRow || !leadRow.pt) continue;
+      const bucket =
+        p.pc === "hdb" ? "hdb"
+        : ["condo","penthouse","cluster_house","apartment_non_strata","townhouse","walkup_apartment"].includes(p.pc) ? "condo"
+        : ["landed_terrace","landed_semi_detached","landed_detached","landed_bungalow","good_class_bungalow"].includes(p.pc) ? "landed"
+        : ["commercial_office","commercial_retail","commercial_fnb","shophouse_residential","shophouse_commercial_conservation","industrial","mixed_use"].includes(p.pc) ? "commercial"
+        : null;
+      if (!bucket) continue;
       const rules = await tx<{ permit_type: string; rationale: string; lead_time_days: number; scope_keywords: string[] }[]>`
         SELECT permit_type::text, rationale, lead_time_days, scope_keywords
         FROM permit_requirements
         WHERE is_active = true
-          AND (property_type = ${leadRow.pt} OR property_type = 'any')
+          AND (property_type = ${bucket} OR property_type = 'any')
       `;
-      const scope = (leadRow.ss ?? "").toLowerCase();
+      const scope = (p.ss ?? "").toLowerCase();
       for (const r of rules) {
         const triggers = r.scope_keywords.filter((k) => k && scope.includes(k.toLowerCase()));
         if (triggers.length === 0) continue;

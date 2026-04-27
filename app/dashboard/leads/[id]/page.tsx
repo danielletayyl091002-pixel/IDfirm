@@ -10,6 +10,8 @@ import { TasksPanel } from "@/components/tasks/tasks-panel";
 import { EntityTagsDisplay } from "@/components/tags/entity-tags-display";
 import { ContentCard, ContentCardHeader, ContentCardBody } from "@/components/layout/content-card";
 import { LeadActions } from "./lead-actions";
+import { categoryLabels, hdbSubtypeLabels, hdbRoomTypeLabels, tenureLabels, categoryBadgeClass } from "@/lib/property/classification";
+import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
 
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getDevSession();
@@ -42,12 +44,32 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       </div>
 
       <div className="grid grid-cols-2 gap-4">
-        <Card title="Property"><dl className="text-sm">
-          <Row label="Type">{lead.propertyType ?? "—"}</Row>
-          <Row label="Budget">{lead.budgetBand ?? "—"}</Row>
-          <Row label="Timeline">{lead.timeline ?? "—"}</Row>
-          <Row label="Address">{(lead.rawInput.propertyAddress as string) ?? "—"}</Row>
-        </dl></Card>
+        <Card title="Property">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${categoryBadgeClass(lead.propertyCategory as PropertyCategory)}`}>
+              {categoryLabels[lead.propertyCategory as PropertyCategory]}
+            </span>
+            {lead.conservationStatus && (
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs text-amber-900">Conservation</span>
+            )}
+            {lead.strataManaged && (
+              <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs text-blue-900">Strata-managed</span>
+            )}
+          </div>
+          <dl className="text-sm">
+            {(lead.propertyCategory as PropertyCategory) === "hdb" && (
+              <>
+                <Row label="HDB scheme">{hdbSubtypeLabels[lead.hdbSubtype as HdbSubtype] ?? "—"}</Row>
+                <Row label="Flat type">{hdbRoomTypeLabels[lead.hdbRoomType as HdbRoomType] ?? "—"}</Row>
+              </>
+            )}
+            <Row label="Tenure">{tenureLabels[lead.tenure as TenureType] ?? "—"}</Row>
+            <Row label="Floor area">{lead.floorAreaSqft ? `${lead.floorAreaSqft} sqft` : "—"}</Row>
+            <Row label="Budget">{lead.budgetBand ?? "—"}</Row>
+            <Row label="Timeline">{lead.timeline ?? "—"}</Row>
+            <Row label="Address">{(lead.rawInput.propertyAddress as string) ?? "—"}</Row>
+          </dl>
+        </Card>
         <Card title="Status"><dl className="text-sm">
           <Row label="Status">{lead.status}</Row>
           <Row label="Assigned to">{lead.assignedToName ?? "unassigned"}</Row>

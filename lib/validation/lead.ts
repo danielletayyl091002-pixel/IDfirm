@@ -1,5 +1,12 @@
 import { z } from "zod";
+import { PROPERTY_CATEGORIES, HDB_SUBTYPES, HDB_ROOM_TYPES } from "@/lib/property/classification";
+import type { PropertyCategory } from "@/lib/db/schema";
 
+/**
+ * Legacy bucket — kept for places that still surface "hdb / condo / landed /
+ * commercial". The intake form now collects the structured propertyCategory;
+ * legacyPropertyType() in lib/property/classification.ts derives this bucket.
+ */
 export const PROPERTY_TYPES = ["hdb", "condo", "landed", "commercial"] as const;
 export const BUDGET_BANDS = ["<30k", "30-60k", "60-100k", "100k+"] as const;
 export const TIMELINES = ["asap", "1-3mo", "3-6mo", "flexible"] as const;
@@ -11,7 +18,15 @@ export const LeadIntakeSchema = z.object({
   email: z.string().email().max(200),
   phone: z.string().min(4).max(40),
   propertyAddress: z.string().min(1).max(300),
-  propertyType: z.enum(PROPERTY_TYPES),
+  // Slice 3D.1.5: structured property classification.
+  propertyCategory: z.enum(PROPERTY_CATEGORIES as unknown as [PropertyCategory, ...PropertyCategory[]]),
+  hdbSubtype: z.enum(HDB_SUBTYPES as unknown as [string, ...string[]]).default("not_applicable"),
+  hdbRoomType: z.enum(HDB_ROOM_TYPES as unknown as [string, ...string[]]).default("not_applicable"),
+  floorAreaSqft: z.number().int().min(100).max(10000).nullable().optional(),
+  floorLevel: z.number().int().min(-5).max(150).nullable().optional(),
+  yearBuilt: z.number().int().min(1800).max(2100).nullable().optional(),
+  tenure: z.enum(["freehold", "leasehold_99", "leasehold_999", "leasehold_103", "leasehold_other", "unknown"]).default("unknown"),
+  leaseRemainingYears: z.number().int().min(0).max(999).nullable().optional(),
   scopeDescription: z.string().min(10).max(4000),
   budgetBand: z.enum(BUDGET_BANDS),
   timeline: z.enum(TIMELINES),
@@ -37,7 +52,15 @@ export const LeadRowSchema = z.object({
   id: z.string().uuid(),
   createdAt: z.string(),
   status: z.enum(LEAD_STATUSES),
+  // Legacy 4-bucket — derived from propertyCategory at toRow time.
   propertyType: z.enum(PROPERTY_TYPES).nullable(),
+  propertyCategory: z.enum(PROPERTY_CATEGORIES as unknown as [PropertyCategory, ...PropertyCategory[]]),
+  hdbSubtype: z.string(),
+  hdbRoomType: z.string(),
+  floorAreaSqft: z.number().nullable(),
+  tenure: z.string(),
+  conservationStatus: z.boolean(),
+  strataManaged: z.boolean(),
   name: z.string(),
   email: z.string(),
   phone: z.string(),

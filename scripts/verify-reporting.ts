@@ -73,7 +73,7 @@ async function seedFirm(firmId: string): Promise<Seed> {
       const qualifiedAt = i < 3 ? new Date(createdAt.getTime() + 3 * 24 * 3600 * 1000) : null;
       const [lr] = await tx.insert(leads).values({
         firmId, source: "web", rawInput: { name: `Test ${i}` },
-        propertyType: i % 2 === 0 ? "hdb" : "condo",
+        propertyCategory: i % 2 === 0 ? "hdb" : "condo",
         scopeSummary: "reno",
         status: i < 3 ? "qualified" : i === 3 ? "lost" : "new",
         assignedTo: designer?.id ?? null,

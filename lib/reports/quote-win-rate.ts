@@ -20,10 +20,21 @@ export async function runQuoteWinRateReport(
   void opts;
 
   const { result, durationMs } = await withReport(firmId, "quote_win_rate", { range, ...opts }, async (tx) => {
+    // Derive the legacy 4-bucket from property_category so existing report
+    // shape (and CSV export schema) is preserved post-3D.1.5.
+    const bucketSql = dsql`
+      CASE
+        WHEN l.property_category IN ('hdb') THEN 'hdb'
+        WHEN l.property_category IN ('condo','penthouse','cluster_house','apartment_non_strata','townhouse','walkup_apartment') THEN 'condo'
+        WHEN l.property_category IN ('landed_terrace','landed_semi_detached','landed_detached','landed_bungalow','good_class_bungalow') THEN 'landed'
+        WHEN l.property_category IN ('commercial_office','commercial_retail','commercial_fnb','shophouse_residential','shophouse_commercial_conservation','industrial','mixed_use') THEN 'commercial'
+        ELSE 'unspecified'
+      END
+    `;
     const rows = await tx.execute(dsql`
       SELECT
         to_char(date_trunc('month', q.created_at), 'YYYY-MM') AS month,
-        COALESCE(l.property_type::text, 'unspecified')         AS property_type,
+        COALESCE(${bucketSql}, 'unspecified')                  AS property_type,
         COUNT(*) FILTER (WHERE q.status IN ('sent','viewed','rejected','accepted','expired'))::int AS considered,
         COUNT(*) FILTER (WHERE q.status = 'accepted')::int AS accepted,
         COUNT(*) FILTER (WHERE q.status = 'rejected')::int AS rejected,
@@ -34,7 +45,7 @@ export async function runQuoteWinRateReport(
       LEFT JOIN projects p ON p.id = q.project_id
       LEFT JOIN leads l    ON l.id = p.lead_id
       WHERE q.created_at >= ${from.toISOString()}::timestamptz AND q.created_at < ${to.toISOString()}::timestamptz
-        ${opts.propertyType ? dsql`AND l.property_type::text = ${opts.propertyType}` : dsql``}
+        ${opts.propertyType ? dsql`AND ${bucketSql} = ${opts.propertyType}` : dsql``}
       GROUP BY 1, 2
       ORDER BY 1, 2
     `);

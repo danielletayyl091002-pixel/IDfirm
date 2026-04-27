@@ -25,6 +25,8 @@ import { DailyLogsPanel } from "./daily-logs-panel";
 import { LinkedEntitiesPanel } from "@/components/linked-entities/linked-panel";
 import { listPermitsForProject } from "@/lib/db/queries/permits";
 import { PermitsPanel } from "./permits-panel";
+import { categoryLabels, hdbSubtypeLabels, hdbRoomTypeLabels, tenureLabels, categoryBadgeClass } from "@/lib/property/classification";
+import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
 import { hasPermission } from "@/lib/auth/permissions";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 
@@ -185,6 +187,48 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   signedOffAt: m.signedOffAt?.toISOString() ?? null,
                 }))}
               />
+            </ContentCardBody>
+          </ContentCard>
+
+          <ContentCard>
+            <ContentCardHeader title="Property" subtitle="Structured classification" />
+            <ContentCardBody>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${categoryBadgeClass(project.propertyCategory as PropertyCategory)}`}>
+                  {categoryLabels[project.propertyCategory as PropertyCategory]}
+                </span>
+                {project.conservationStatus && (
+                  <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs text-amber-900">Conservation</span>
+                )}
+                {project.strataManaged && (
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs text-blue-900">Strata-managed</span>
+                )}
+              </div>
+              <dl className="grid grid-cols-2 gap-y-1 text-sm">
+                {(project.propertyCategory as PropertyCategory) === "hdb" && (
+                  <>
+                    <dt className="text-xs text-muted-foreground">HDB scheme</dt>
+                    <dd className="text-right">{hdbSubtypeLabels[project.hdbSubtype as HdbSubtype]}</dd>
+                    <dt className="text-xs text-muted-foreground">Flat type</dt>
+                    <dd className="text-right">{hdbRoomTypeLabels[project.hdbRoomType as HdbRoomType]}</dd>
+                  </>
+                )}
+                <dt className="text-xs text-muted-foreground">Tenure</dt>
+                <dd className="text-right">{tenureLabels[project.tenure as TenureType]}</dd>
+                <dt className="text-xs text-muted-foreground">Floor area</dt>
+                <dd className="text-right">{project.floorAreaSqft ? `${project.floorAreaSqft} sqft` : "—"}</dd>
+                <dt className="text-xs text-muted-foreground">Year built</dt>
+                <dd className="text-right">{project.yearBuilt ?? "—"}</dd>
+                <dt className="text-xs text-muted-foreground">MOP status</dt>
+                <dd className="text-right capitalize">{project.mopStatus.replace(/_/g, " ")}</dd>
+              </dl>
+              {Array.isArray(project.permitAdvisories) && project.permitAdvisories.length > 0 && (
+                <ul className="mt-3 space-y-1 text-xs text-amber-900">
+                  {(project.permitAdvisories as Array<{ kind: string; message: string }>).map((a, idx) => (
+                    <li key={idx} className="rounded border border-amber-200 bg-amber-50 px-2 py-1">{a.message}</li>
+                  ))}
+                </ul>
+              )}
             </ContentCardBody>
           </ContentCard>
 

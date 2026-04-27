@@ -9,14 +9,26 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
 import { submitLeadAction } from "./actions";
-import { PROPERTY_TYPES, BUDGET_BANDS, TIMELINES } from "@/lib/validation/lead";
+import { BUDGET_BANDS, TIMELINES } from "@/lib/validation/lead";
+import {
+  groupCategories, groupLabels, categoryLabels, hdbSubtypeLabels,
+  hdbRoomTypeLabels, tenureLabels, isHDB, type CategoryGroup,
+} from "@/lib/property/classification";
+import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
 
 type FormValues = {
   name: string;
   email: string;
   phone: string;
   propertyAddress: string;
-  propertyType: (typeof PROPERTY_TYPES)[number];
+  propertyCategory: PropertyCategory;
+  hdbSubtype: HdbSubtype;
+  hdbRoomType: HdbRoomType;
+  floorAreaSqft: number | null;
+  floorLevel: number | null;
+  yearBuilt: number | null;
+  tenure: TenureType;
+  leaseRemainingYears: number | null;
   scopeDescription: string;
   budgetBand: (typeof BUDGET_BANDS)[number];
   timeline: (typeof TIMELINES)[number];
@@ -25,19 +37,51 @@ type FormValues = {
   website: string; // honeypot
 };
 
+const HDB_SUBTYPE_OPTIONS: HdbSubtype[] = ["bto", "resale", "sale_of_balance", "executive_condominium", "executive_maisonette", "jumbo"];
+const HDB_ROOM_OPTIONS: HdbRoomType[] = ["two_room", "three_room", "four_room", "five_room", "executive", "jumbo", "studio_apartment"];
+const TENURE_OPTIONS: TenureType[] = ["freehold", "leasehold_99", "leasehold_999", "leasehold_103", "leasehold_other", "unknown"];
+const GROUP_ORDER: CategoryGroup[] = ["public_housing", "private_strata", "landed", "commercial", "special"];
+
 export function IntakeForm({ slug }: { slug: string }) {
-  const { register, handleSubmit, control, formState: { isSubmitting, errors } } = useForm<FormValues>({
+  const { register, handleSubmit, control, watch, setValue, formState: { isSubmitting, errors } } = useForm<FormValues>({
     defaultValues: {
       name: "", email: "", phone: "", propertyAddress: "",
-      propertyType: "hdb", scopeDescription: "",
+      propertyCategory: "hdb",
+      hdbSubtype: "resale", hdbRoomType: "four_room",
+      floorAreaSqft: null, floorLevel: null, yearBuilt: null,
+      tenure: "unknown", leaseRemainingYears: null,
+      scopeDescription: "",
       budgetBand: "30-60k", timeline: "1-3mo",
       referralSource: "", pdpaConsent: false, website: "",
     },
   });
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
+  const category = watch("propertyCategory");
+  const isHdb = isHDB(category);
+  const isLanded = ["landed_terrace","landed_semi_detached","landed_detached","landed_bungalow","good_class_bungalow"].includes(category);
+  const isConservation = category === "shophouse_commercial_conservation" || category === "good_class_bungalow";
+
+  // When category flips off HDB, reset HDB fields to not_applicable so Zod
+  // refinement is clean.
+  React.useEffect(() => {
+    if (!isHdb) {
+      setValue("hdbSubtype", "not_applicable");
+      setValue("hdbRoomType", "not_applicable");
+    } else {
+      setValue("hdbSubtype", "resale");
+      setValue("hdbRoomType", "four_room");
+    }
+  }, [isHdb, setValue]);
 
   async function onSubmit(values: FormValues) {
-    const res = await submitLeadAction(slug, values);
-    // On success the server action redirects; we only reach here on error.
+    const payload = {
+      ...values,
+      floorAreaSqft: values.floorAreaSqft ? Number(values.floorAreaSqft) : null,
+      floorLevel: values.floorLevel ? Number(values.floorLevel) : null,
+      yearBuilt: values.yearBuilt ? Number(values.yearBuilt) : null,
+      leaseRemainingYears: values.leaseRemainingYears ? Number(values.leaseRemainingYears) : null,
+    };
+    const res = await submitLeadAction(slug, payload);
     if (res && !res.ok) {
       if (res.code === "rate_limited") {
         const mins = Math.ceil((res.retryAfterMs ?? 0) / 60_000);
@@ -61,7 +105,7 @@ export function IntakeForm({ slug }: { slug: string }) {
         <Input {...register("name", { required: true })} />
         {errors.name && <p className="mt-1 text-xs text-destructive">Required.</p>}
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label>Email</Label>
           <Input type="email" {...register("email", { required: true })} />
@@ -75,58 +119,118 @@ export function IntakeForm({ slug }: { slug: string }) {
         <Label>Property address</Label>
         <Input {...register("propertyAddress", { required: true })} />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label>Property type</Label>
-          <Controller
-            control={control}
-            name="propertyType"
-            render={({ field }) => (
+
+      <div>
+        <Label>Property type</Label>
+        <Controller
+          control={control}
+          name="propertyCategory"
+          render={({ field }) => (
+            <div className="mt-1 space-y-3">
+              {GROUP_ORDER.map((g) => (
+                <fieldset key={g} className="rounded-md border p-3">
+                  <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{groupLabels[g]}</legend>
+                  <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2 md:grid-cols-3">
+                    {groupCategories[g].map((c) => (
+                      <label key={c} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted">
+                        <input type="radio" value={c} checked={field.value === c} onChange={() => field.onChange(c)} />
+                        <span>{categoryLabels[c]}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          )}
+        />
+      </div>
+
+      {isHdb && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <Label>HDB scheme</Label>
+            <Controller control={control} name="hdbSubtype" render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {PROPERTY_TYPES.map((t) => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
+                  {HDB_SUBTYPE_OPTIONS.map((s) => <SelectItem key={s} value={s}>{hdbSubtypeLabels[s]}</SelectItem>)}
                 </SelectContent>
               </Select>
-            )}
-          />
+            )} />
+          </div>
+          <div>
+            <Label>Flat type</Label>
+            <Controller control={control} name="hdbRoomType" render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {HDB_ROOM_OPTIONS.map((s) => <SelectItem key={s} value={s}>{hdbRoomTypeLabels[s]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )} />
+          </div>
         </div>
+      )}
+
+      {isLanded && (
+        <div>
+          <Label>Tenure</Label>
+          <Controller control={control} name="tenure" render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TENURE_OPTIONS.map((t) => <SelectItem key={t} value={t}>{tenureLabels[t]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )} />
+        </div>
+      )}
+
+      {isConservation && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Heads-up:</strong> conservation property — URA approval likely required for any external/structural work.
+        </div>
+      )}
+
+      <button type="button" onClick={() => setShowAdvanced((v) => !v)} className="text-xs text-muted-foreground underline">
+        {showAdvanced ? "Hide" : "Show"} advanced property details
+      </button>
+      {showAdvanced && (
+        <div className="grid grid-cols-2 gap-3 rounded-md border p-3">
+          <div><Label>Floor area (sqft)</Label><Input type="number" {...register("floorAreaSqft", { valueAsNumber: true })} /></div>
+          <div><Label>Floor level</Label><Input type="number" {...register("floorLevel", { valueAsNumber: true })} /></div>
+          <div><Label>Year built</Label><Input type="number" {...register("yearBuilt", { valueAsNumber: true })} /></div>
+          <div><Label>Lease remaining (yrs)</Label><Input type="number" {...register("leaseRemainingYears", { valueAsNumber: true })} /></div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label>Budget band (SGD)</Label>
-          <Controller
-            control={control}
-            name="budgetBand"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {BUDGET_BANDS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )}
-          />
+          <Controller control={control} name="budgetBand" render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {BUDGET_BANDS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )} />
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>Timeline</Label>
-          <Controller
-            control={control}
-            name="timeline"
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TIMELINES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )}
-          />
+          <Controller control={control} name="timeline" render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {TIMELINES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )} />
         </div>
-        <div>
-          <Label>Referral source (optional)</Label>
-          <Input {...register("referralSource")} />
-        </div>
+      </div>
+      <div>
+        <Label>Referral source (optional)</Label>
+        <Input {...register("referralSource")} />
       </div>
       <div>
         <Label>Tell us about your project</Label>

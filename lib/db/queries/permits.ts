@@ -1,14 +1,14 @@
 import { and, asc, desc, eq, ilike, inArray, lte, gte, sql as dsql, or } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import {
-  permits, permitEvents, permitRequirements,
-  projects, quoteLineItems, quotes,
+  permits, permitEvents,
+  projects,
   type PermitStatus, type PermitType,
 } from "@/lib/db/schema";
-import { detectRequiredPermits, type PermitRequirementRule } from "@/lib/permits/detector";
 import { canTransitionTo, PERMIT_BLOCKING_STATUSES } from "@/lib/permits/transitions";
 
 export { attachFormTemplate, updateFormField, listAvailableTemplates } from "./permits-forms";
+export { detectAndCreatePermits } from "./permits-detect";
 
 // Permits query layer. Mutations go through withFirm + emit permit_events.
 
@@ -127,75 +127,6 @@ export async function listPermitEvents(firmId: string, permitId: string) {
       payload: e.payload as Record<string, unknown>,
       occurredAt: e.occurredAt.toISOString(),
     }));
-  });
-}
-
-// Detect required permits for a project. Idempotent on (project, permit_type).
-export async function detectAndCreatePermits(
-  firmId: string,
-  projectId: string,
-  actorUserId: string | null,
-): Promise<{ created: number; alreadyExisting: number; detected: number }> {
-  return withFirm(firmId, async (tx) => {
-    const [proj] = await tx.select({
-      id: projects.id, name: projects.name,
-      leadId: projects.leadId,
-    }).from(projects).where(eq(projects.id, projectId));
-    if (!proj) return { created: 0, alreadyExisting: 0, detected: 0 };
-
-    // property_type lives on leads; for projects without a lead default to null.
-    const [lead] = proj.leadId
-      ? await tx.execute(dsql`SELECT property_type::text AS pt, scope_summary AS ss FROM leads WHERE id = ${proj.leadId}`) as unknown as { pt: string | null; ss: string | null }[]
-      : [];
-    const propertyType = lead?.pt ?? null;
-    const scopeText = lead?.ss ?? proj.name;
-
-    // Active quote line items help detection.
-    const lineItems = await tx.select({ category: quoteLineItems.category, description: quoteLineItems.description })
-      .from(quoteLineItems)
-      .innerJoin(quotes, eq(quotes.id, quoteLineItems.quoteId))
-      .where(eq(quotes.projectId, projectId))
-      .limit(200);
-
-    const ruleRows = await tx.select().from(permitRequirements).where(eq(permitRequirements.isActive, true));
-    const rules: PermitRequirementRule[] = ruleRows.map((r) => ({
-      id: r.id,
-      propertyType: r.propertyType,
-      permitType: r.permitType as PermitType,
-      scopeKeywords: r.scopeKeywords as string[],
-      rationale: r.rationale,
-      leadTimeDays: r.leadTimeDays,
-      isActive: r.isActive,
-    }));
-
-    const detected = detectRequiredPermits(propertyType, scopeText, lineItems, rules);
-
-    let created = 0;
-    let alreadyExisting = 0;
-    for (const d of detected) {
-      const [existing] = await tx.select({ id: permits.id }).from(permits)
-        .where(and(eq(permits.projectId, projectId), eq(permits.permitType, d.permitType)));
-      if (existing) {
-        alreadyExisting++;
-        continue;
-      }
-      const [row] = await tx.insert(permits).values({
-        firmId, projectId,
-        permitType: d.permitType,
-        status: "required_not_started",
-        rationale: d.rationale,
-        leadTimeDays: d.leadTimeDays,
-        triggeringScopeItems: d.triggeringScopeItems,
-        createdByUserId: actorUserId,
-      }).returning({ id: permits.id });
-      created++;
-      await tx.insert(permitEvents).values({
-        firmId, permitId: row!.id, eventType: "detected",
-        actorUserId,
-        payload: { rationale: d.rationale, triggers: d.triggeringScopeItems },
-      });
-    }
-    return { created, alreadyExisting, detected: detected.length };
   });
 }
 

@@ -16,7 +16,8 @@ import {
   markDesignerViewed,
 } from "@/lib/db/queries/quotes";
 import { withFirm } from "@/lib/db/client";
-import { projects, leads, clients, agentRuns } from "@/lib/db/schema";
+import { projects, leads, clients, agentRuns, type PropertyCategory } from "@/lib/db/schema";
+import { legacyPropertyType, categoryLabels } from "@/lib/property/classification";
 import { eq } from "drizzle-orm";
 
 async function session() {
@@ -53,7 +54,7 @@ export async function generateQuoteFromLeadAction(leadId: string) {
       firmId: s.firmId,
       clientId: c!.id,
       leadId,
-      name: `${rawName ?? "Project"} – ${ctx.lead.propertyType ?? "project"}`,
+      name: `${rawName ?? "Project"} – ${categoryLabels[ctx.lead.propertyCategory as PropertyCategory] ?? "project"}`,
     }).returning();
     return p!.id;
   });
@@ -68,7 +69,7 @@ export async function generateQuoteFromLeadAction(leadId: string) {
       leadId,
       firmId: s.firmId,
       scopeSummary: ctx.lead.scopeSummary ?? "",
-      propertyType: (ctx.lead.propertyType ?? "hdb") as "hdb" | "condo" | "landed" | "commercial",
+      propertyType: legacyPropertyType(ctx.lead.propertyCategory as PropertyCategory),
       budgetMinCents: ctx.lead.budgetBandMinCents,
       budgetMaxCents: ctx.lead.budgetBandMaxCents,
       libraryMaterials: ctx.mats.map((m) => ({

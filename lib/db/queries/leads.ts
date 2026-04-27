@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, ilike, or, sql as dsql } from "drizzle-orm";
 import { db, withFirm } from "@/lib/db/client";
-import { leads, users, firms, events } from "@/lib/db/schema";
+import { leads, users, firms, events, type PropertyCategory } from "@/lib/db/schema";
 import type { LeadIntakeInput, LeadRow } from "@/lib/validation/lead";
 import { budgetBandToCents } from "@/lib/validation/lead";
+import { legacyPropertyType, getDefaultsForCategory } from "@/lib/property/classification";
 import { encodeCursor, decodeCursor, PAGE_SIZE, type Cursor } from "@/lib/validation/pagination";
 
 /** Lookup firm by public slug. Used by the intake route — no session available. */
@@ -14,6 +15,7 @@ export async function findFirmBySlug(slug: string): Promise<{ id: string; name: 
 /** Submit a public lead. Atomic: lead insert + lead.created event in one tx. */
 export async function submitLead(firmId: string, input: LeadIntakeInput): Promise<{ id: string }> {
   const band = budgetBandToCents(input.budgetBand);
+  const defaults = getDefaultsForCategory(input.propertyCategory);
   return withFirm(firmId, async (tx) => {
     const [inserted] = await tx
       .insert(leads)
@@ -21,7 +23,16 @@ export async function submitLead(firmId: string, input: LeadIntakeInput): Promis
         firmId,
         source: "web",
         rawInput: { ...(input as unknown as Record<string, unknown>), pdpaConsentAt: new Date().toISOString() },
-        propertyType: input.propertyType,
+        propertyCategory: input.propertyCategory,
+        hdbSubtype: input.hdbSubtype as never,
+        hdbRoomType: input.hdbRoomType as never,
+        floorAreaSqft: input.floorAreaSqft ?? null,
+        floorLevel: input.floorLevel ?? null,
+        yearBuilt: input.yearBuilt ?? null,
+        tenure: input.tenure as never,
+        leaseRemainingYears: input.leaseRemainingYears ?? null,
+        conservationStatus: defaults.conservationStatus,
+        strataManaged: defaults.strataManaged,
         scopeSummary: input.scopeDescription.slice(0, 500),
         budgetBandMinCents: band.min,
         budgetBandMaxCents: band.max,
@@ -62,9 +73,24 @@ export async function listLeads(p: LeadListParams): Promise<{ rows: LeadRow[]; n
     const isDefaultSort = sort === "created_at:desc";
     const cursor = decodeCursor(p.cursor ?? null);
 
+    // Legacy propertyType filter ("hdb"/"condo"/"landed"/"commercial") maps
+    // to the set of property_category values whose legacyPropertyType()
+    // resolves to that bucket.
+    const matchingCategories = p.propertyType
+      ? (["hdb", "condo", "apartment_non_strata", "cluster_house",
+          "landed_terrace", "landed_semi_detached", "landed_detached",
+          "landed_bungalow", "good_class_bungalow", "penthouse", "townhouse",
+          "walkup_apartment", "shophouse_residential",
+          "shophouse_commercial_conservation", "commercial_office",
+          "commercial_retail", "commercial_fnb", "industrial",
+          "mixed_use", "other"] as PropertyCategory[])
+        .filter((c) => legacyPropertyType(c) === p.propertyType)
+      : null;
     const filters = [
       p.status ? eq(leads.status, p.status as never) : undefined,
-      p.propertyType ? eq(leads.propertyType, p.propertyType as never) : undefined,
+      matchingCategories && matchingCategories.length > 0
+        ? dsql`${leads.propertyCategory}::text IN (${dsql.join(matchingCategories.map((c) => dsql`${c}`), dsql`, `)})`
+        : undefined,
       p.search
         ? or(
             ilike(dsql`${leads.rawInput} ->> 'name'`, `%${p.search}%`),
@@ -91,7 +117,13 @@ export async function listLeads(p: LeadListParams): Promise<{ rows: LeadRow[]; n
         id: leads.id,
         createdAt: leads.createdAt,
         status: leads.status,
-        propertyType: leads.propertyType,
+        propertyCategory: leads.propertyCategory,
+        hdbSubtype: leads.hdbSubtype,
+        hdbRoomType: leads.hdbRoomType,
+        floorAreaSqft: leads.floorAreaSqft,
+        tenure: leads.tenure,
+        conservationStatus: leads.conservationStatus,
+        strataManaged: leads.strataManaged,
         assignedTo: leads.assignedTo,
         assignedToName: users.name,
         rawInput: leads.rawInput,
@@ -125,7 +157,13 @@ export async function getLead(firmId: string, id: string): Promise<LeadRow | nul
         id: leads.id,
         createdAt: leads.createdAt,
         status: leads.status,
-        propertyType: leads.propertyType,
+        propertyCategory: leads.propertyCategory,
+        hdbSubtype: leads.hdbSubtype,
+        hdbRoomType: leads.hdbRoomType,
+        floorAreaSqft: leads.floorAreaSqft,
+        tenure: leads.tenure,
+        conservationStatus: leads.conservationStatus,
+        strataManaged: leads.strataManaged,
         assignedTo: leads.assignedTo,
         assignedToName: users.name,
         rawInput: leads.rawInput,
@@ -186,13 +224,18 @@ async function getLeadInTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[
       id: leads.id,
       createdAt: leads.createdAt,
       status: leads.status,
-      propertyType: leads.propertyType,
+      propertyCategory: leads.propertyCategory,
+      hdbSubtype: leads.hdbSubtype,
+      hdbRoomType: leads.hdbRoomType,
+      floorAreaSqft: leads.floorAreaSqft,
+      tenure: leads.tenure,
+      conservationStatus: leads.conservationStatus,
+      strataManaged: leads.strataManaged,
       assignedTo: leads.assignedTo,
       assignedToName: users.name,
       rawInput: leads.rawInput,
       timeline: leads.timeline,
       budgetBandMinCents: leads.budgetBandMinCents,
-      pdpaConsentAt: dsql<Date | null>`null`.as("pdpa_consent_at"),
     })
     .from(leads)
     .leftJoin(users, eq(users.id, leads.assignedTo))
@@ -204,7 +247,13 @@ function toRow(r: {
   id: string;
   createdAt: Date;
   status: string;
-  propertyType: string | null;
+  propertyCategory: string;
+  hdbSubtype: string;
+  hdbRoomType: string;
+  floorAreaSqft: number | null;
+  tenure: string;
+  conservationStatus: boolean;
+  strataManaged: boolean;
   assignedTo: string | null;
   assignedToName: string | null;
   rawInput: unknown;
@@ -218,11 +267,19 @@ function toRow(r: {
     r.budgetBandMinCents === 3_000_000 ? "30-60k" :
     r.budgetBandMinCents === 6_000_000 ? "60-100k" :
     "100k+";
+  const cat = r.propertyCategory as PropertyCategory;
   return {
     id: r.id,
     createdAt: r.createdAt.toISOString(),
     status: r.status as LeadRow["status"],
-    propertyType: (r.propertyType as LeadRow["propertyType"]) ?? null,
+    propertyType: legacyPropertyType(cat),
+    propertyCategory: cat,
+    hdbSubtype: r.hdbSubtype,
+    hdbRoomType: r.hdbRoomType,
+    floorAreaSqft: r.floorAreaSqft,
+    tenure: r.tenure,
+    conservationStatus: r.conservationStatus,
+    strataManaged: r.strataManaged,
     name: typeof raw.name === "string" ? raw.name : "",
     email: typeof raw.email === "string" ? raw.email : "",
     phone: typeof raw.phone === "string" ? raw.phone : "",

@@ -33,6 +33,35 @@ export const userRole = pgEnum("user_role", [
 ]);
 export type UserRole = (typeof userRole.enumValues)[number];
 export const propertyType = pgEnum("property_type", ["hdb", "condo", "landed", "commercial"]);
+
+// ─── 0018_property_classification ──────────────────────────────────────
+export const propertyCategory = pgEnum("property_category", [
+  "hdb", "condo", "apartment_non_strata", "cluster_house",
+  "landed_terrace", "landed_semi_detached", "landed_detached", "landed_bungalow",
+  "good_class_bungalow", "penthouse", "townhouse", "walkup_apartment",
+  "shophouse_residential", "shophouse_commercial_conservation",
+  "commercial_office", "commercial_retail", "commercial_fnb",
+  "industrial", "mixed_use", "other",
+]);
+export type PropertyCategory = (typeof propertyCategory.enumValues)[number];
+
+export const hdbSubtype = pgEnum("hdb_subtype", [
+  "bto", "resale", "sale_of_balance", "executive_condominium",
+  "design_build_sell_scheme", "executive_maisonette", "jumbo", "not_applicable",
+]);
+export type HdbSubtype = (typeof hdbSubtype.enumValues)[number];
+
+export const hdbRoomType = pgEnum("hdb_room_type", [
+  "one_room", "two_room", "three_room", "four_room", "five_room",
+  "executive", "jumbo", "multi_generation", "studio_apartment", "not_applicable",
+]);
+export type HdbRoomType = (typeof hdbRoomType.enumValues)[number];
+
+export const tenureType = pgEnum("tenure_type", [
+  "freehold", "leasehold_99", "leasehold_999", "leasehold_103",
+  "leasehold_other", "unknown",
+]);
+export type TenureType = (typeof tenureType.enumValues)[number];
 export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "won", "lost"]);
 export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
@@ -115,7 +144,18 @@ export const leads = pgTable(
     firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
     source: leadSource("source").notNull().default("web"),
     rawInput: jsonb("raw_input").notNull(),
-    propertyType: propertyType("property_type"),
+    // Slice 3D.1.5: structured property classification.
+    propertyCategory: propertyCategory("property_category").notNull().default("other"),
+    hdbSubtype: hdbSubtype("hdb_subtype").notNull().default("not_applicable"),
+    hdbRoomType: hdbRoomType("hdb_room_type").notNull().default("not_applicable"),
+    floorAreaSqft: integer("floor_area_sqft"),
+    floorLevel: integer("floor_level"),
+    yearBuilt: integer("year_built"),
+    tenure: tenureType("tenure").notNull().default("unknown"),
+    leaseRemainingYears: integer("lease_remaining_years"),
+    mopStatus: text("mop_status").notNull().default("unknown"),
+    conservationStatus: boolean("conservation_status").notNull().default(false),
+    strataManaged: boolean("strata_managed").notNull().default(false),
     scopeSummary: text("scope_summary"),
     budgetBandMinCents: moneyCents("budget_band_min_cents"),
     budgetBandMaxCents: moneyCents("budget_band_max_cents"),
@@ -152,6 +192,19 @@ export const projects = pgTable(
     // 0015_roles_permissions_approvals:
     assignedDesignerUserIds: uuid("assigned_designer_user_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     projectAccessList: uuid("project_access_list").array().notNull().default(sql`ARRAY[]::uuid[]`),
+    // Slice 3D.1.5: structured property classification mirrored from lead.
+    propertyCategory: propertyCategory("property_category").notNull().default("other"),
+    hdbSubtype: hdbSubtype("hdb_subtype").notNull().default("not_applicable"),
+    hdbRoomType: hdbRoomType("hdb_room_type").notNull().default("not_applicable"),
+    floorAreaSqft: integer("floor_area_sqft"),
+    floorLevel: integer("floor_level"),
+    yearBuilt: integer("year_built"),
+    tenure: tenureType("tenure").notNull().default("unknown"),
+    leaseRemainingYears: integer("lease_remaining_years"),
+    mopStatus: text("mop_status").notNull().default("unknown"),
+    conservationStatus: boolean("conservation_status").notNull().default(false),
+    strataManaged: boolean("strata_managed").notNull().default(false),
+    permitAdvisories: jsonb("permit_advisories").notNull().default(sql`'[]'::jsonb`),
     ...timestamps,
   },
   (t) => [index("projects_firm_id_idx").on(t.firmId)]
@@ -789,7 +842,7 @@ export const commsMessages = pgTable(
 );
 
 /** Tables with bespoke RLS policies — tested separately. */
-export const BESPOKE_RLS_TABLES = ["report_definitions", "permit_requirements"] as const;
+export const BESPOKE_RLS_TABLES = ["report_definitions", "permit_requirements", "property_attribute_rules"] as const;
 
 // ─── 0017_permits ─────────────────────────────────────────────────────
 
@@ -888,6 +941,32 @@ export const permitEvents = pgTable(
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("permit_events_permit_idx").on(t.firmId, t.permitId, t.occurredAt)]
+);
+
+// ─── 0018_property_classification: property_attribute_rules ────────────
+export const propertyAttributeRules = pgTable(
+  "property_attribute_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").references(() => firms.id, { onDelete: "cascade" }),
+    propertyCategory: propertyCategory("property_category").notNull(),
+    hdbSubtype: hdbSubtype("hdb_subtype"),
+    hdbRoomType: hdbRoomType("hdb_room_type"),
+    triggersPermitType: permitType("triggers_permit_type"),
+    requiresMcstApproval: boolean("requires_mcst_approval").notNull().default(false),
+    requiresUraApproval: boolean("requires_ura_approval").notNull().default(false),
+    typicalFloorAreaMin: integer("typical_floor_area_min"),
+    typicalFloorAreaMax: integer("typical_floor_area_max"),
+    structuralChangeLeadTimeDays: integer("structural_change_lead_time_days"),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("property_attribute_rules_lookup_idx").on(
+      t.propertyCategory, t.hdbSubtype, t.hdbRoomType, t.active,
+    ),
+  ],
 );
 
 // ─── 0015_roles_permissions_approvals ────────────────────────────────
