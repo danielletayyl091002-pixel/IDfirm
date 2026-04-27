@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { withPermission } from "@/lib/auth/with-permission";
+import { releaseAtMilestone as qReleaseAtMilestone } from "@/lib/db/queries/deposit-protection";
 import {
   raiseDispute as qRaise,
   updateStatus as qUpdateStatus,
@@ -72,6 +73,16 @@ export async function closeDisputeAction(disputeId: string, resolutionSummary: s
     if (!cur) return { error: "not_found" };
     const r = await qClose(s.firmId, disputeId, resolutionSummary, s.id);
     revalidatePath(`/dashboard/disputes/${disputeId}`);
+    return r;
+  });
+}
+
+export async function releaseDepositAtMilestoneAction(
+  protectionId: string, milestoneId: string, projectId: string, notes: string | null,
+) {
+  return withPermission("DEPOSIT_RELEASE", {}, async (s) => {
+    const r = await qReleaseAtMilestone(s.firmId, protectionId, milestoneId, s.id, notes);
+    revalidatePath(`/dashboard/projects/${projectId}`);
     return r;
   });
 }

@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Boxes, Users, Users2, FileSignature, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
   ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags, ShieldCheck, Inbox, UserCog,
-  Sunrise, Hammer,
+  Sunrise, Hammer, Scale, Siren,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hasPermission, type Permission } from "@/lib/auth/permissions";
@@ -50,6 +50,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
         ],
       },
       { href: "/dashboard/subcontractors", name: "Subcontractors", icon: Hammer, badgeKey: "subcontractors", requiresPermission: "SUBCONTRACTOR_VIEW" },
+      { href: "/dashboard/disputes", name: "Disputes", icon: Scale, badgeKey: "disputes", requiresPermission: "DISPUTE_VIEW" },
       { href: "/dashboard/documents", name: "Documents", icon: FileText },
     ],
   },
@@ -58,6 +59,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard/reports", name: "Reports", icon: BarChart3 },
       { href: "/dashboard/comms", name: "Comms", icon: MessageSquare },
+      { href: "/dashboard/safety/incidents", name: "Safety", icon: Siren, badgeKey: "safety", requiresPermission: "INCIDENT_REPORT" },
     ],
   },
   {

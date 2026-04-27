@@ -1,0 +1,10 @@
+feat: CaseTrust disputes UI + safety incidents UI + work-permit columns + today sections + sidebar (slice 3D.2-B)
+
+- /dashboard/disputes list (filters: status, category, project search, escalated; mobile cards) + 5-tab detail (Overview, Communication, Response, Escalation, Resolution).
+- /dashboard/safety/incidents list (severity row colour-coding, MOM-overdue quick filter) + 4/5-tab detail (Overview, Description+RCA, MOM Form 1A, Attachments, Activity).
+- Project detail: Disputes section + Deposit Protection card (gated by firm.casetrust_registered) with milestone-based release action wired to DEPOSIT_RELEASE.
+- Subcontractor workers tab: work permit type/number-masked/expiry/status columns, edit-permit dialog, bulk-refresh-statuses action; BizSAFE row on overview.
+- Today view: 3 new permission-gated sections (disputes attention, work permits attention, safety attention).
+- Sidebar: Disputes entry (badge = active disputes) + Safety entry under Insights (badge = MOM-overdue + open >7d). New attention queries (`disputes-attention.ts`, `workplace-incidents-attention.ts`) drive both badges and Today sections.
+
+Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>

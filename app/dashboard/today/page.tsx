@@ -15,10 +15,20 @@ import { FirmSignalsSection } from "./_sections/firm-signals-section";
 import { ActivitySection } from "./_sections/activity-section";
 import { PermitsSection } from "./_sections/permits-section";
 import { SubcontractorAttentionSection, type SubcontractorAttentionData } from "./_sections/subcontractor-attention";
+import { DisputesAttentionSection, type DisputesAttentionData } from "./_sections/disputes-attention";
+import { WorkPermitsAttentionSection, type WorkPermitsAttentionData } from "./_sections/work-permits-attention";
+import { SafetyAttentionSection, type SafetyAttentionData } from "./_sections/safety-attention";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
 import { getExpiring } from "@/lib/db/queries/subcontractor-compliance";
 import { listProjectsRequiringSubs, listDoubleBookingConflicts } from "@/lib/db/queries/subcontractor-assignments";
+import {
+  listRecentlyRaised, listSlowResponses, listEscalated,
+} from "@/lib/db/queries/disputes-attention";
+import { listExpiring as listExpiringPermits, listExpired as listExpiredPermits } from "@/lib/db/queries/work-permits";
+import {
+  listMOMPending, listOpenOlderThan,
+} from "@/lib/db/queries/workplace-incidents-attention";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +54,35 @@ export default async function TodayPage() {
         ({ expiringCompliance, unassignedProjects, doubleBookings })
       )
     : { expiringCompliance: [], unassignedProjects: [], doubleBookings: [] };
+
+  const canViewDisputes = hasPermission(s, "DISPUTE_VIEW")
+    && (s.role === "owner" || s.role === "senior_designer" || s.role === "admin");
+  const disputesData: DisputesAttentionData = canViewDisputes
+    ? await Promise.all([
+        listRecentlyRaised(s.firmId, 7),
+        listSlowResponses(s.firmId, 14),
+        listEscalated(s.firmId),
+      ]).then(([recentlyRaised, slowResponses, escalated]) =>
+        ({ recentlyRaised, slowResponses, escalated })
+      )
+    : { recentlyRaised: [], slowResponses: [], escalated: [] };
+
+  const canViewWorkPermits = hasPermission(s, "WORK_PERMIT_VIEW");
+  const workPermitsData: WorkPermitsAttentionData = canViewWorkPermits
+    ? await Promise.all([
+        listExpiringPermits(s.firmId, 30),
+        listExpiredPermits(s.firmId),
+      ]).then(([expiring, expired]) => ({ expiring, expired }))
+    : { expiring: [], expired: [] };
+
+  const canViewSafety = hasPermission(s, "INCIDENT_REPORT")
+    && (s.role === "owner" || s.role === "senior_designer" || s.role === "admin" || s.role === "site_supervisor");
+  const safetyData: SafetyAttentionData = canViewSafety
+    ? await Promise.all([
+        listMOMPending(s.firmId),
+        listOpenOlderThan(s.firmId, 7),
+      ]).then(([momPending, openOlder]) => ({ momPending, openOlder }))
+    : { momPending: [], openOlder: [] };
 
   const permitsNeedingAttention = (() => {
     const seen = new Set<string>();
@@ -126,6 +165,9 @@ export default async function TodayPage() {
       <ScheduleSection visits={view.todaysSiteVisits} needLogs={view.projectsNeedingDailyLog} />
       <PermitsSection rows={permitsNeedingAttention} />
       {canViewSubs && <SubcontractorAttentionSection data={subData} />}
+      {canViewDisputes && <DisputesAttentionSection data={disputesData} />}
+      {canViewWorkPermits && <WorkPermitsAttentionSection data={workPermitsData} />}
+      {canViewSafety && <SafetyAttentionSection data={safetyData} />}
       <MyWorkSection view={view} />
       {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
         <FirmSignalsSection metrics={view.firmMetrics} />

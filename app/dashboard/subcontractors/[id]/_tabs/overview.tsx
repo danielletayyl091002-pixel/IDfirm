@@ -125,6 +125,15 @@ export function OverviewTab({ sub, metrics, canEdit, canBlacklist }: Props) {
             <Row k="Compliance currency" v={metrics?.complianceCurrencyBps !== null && metrics?.complianceCurrencyBps !== undefined ? `${(metrics.complianceCurrencyBps / 100).toFixed(0)}%` : "—"} />
             <Row k="Total assignments" v={metrics?.totalAssignments ?? 0} />
           </dl>
+          <div className="mt-3 rounded-md border bg-muted/40 p-3 text-sm">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">BizSAFE</div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+              <span>{sub.bizsafeLevel ?? <span className="text-muted-foreground">Not set</span>}</span>
+              <span className="tabular-nums text-muted-foreground">
+                {sub.bizsafeExpiryDate ? `Expires ${sub.bizsafeExpiryDate}` : "No expiry on file"}
+              </span>
+            </div>
+          </div>
           {sub.status === "blacklisted" && sub.blacklistReason && (
             <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs">
               <strong>Blacklisted:</strong> {sub.blacklistReason}

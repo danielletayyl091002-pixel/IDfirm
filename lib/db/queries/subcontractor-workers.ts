@@ -3,6 +3,7 @@ import { withFirm } from "@/lib/db/client";
 import {
   events, subcontractorWorkers,
   type Trade, type WorkerStatus,
+  type WorkPermitType, type WorkPermitStatus,
 } from "@/lib/db/schema";
 
 export type WorkerInput = {
@@ -30,6 +31,12 @@ export type WorkerRow = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  // 0020 — MOM work permit fields surfaced for UI columns.
+  nationality: string | null;
+  workPermitType: WorkPermitType;
+  workPermitNumber: string | null;
+  workPermitExpiryDate: string | null;
+  workPermitStatus: WorkPermitStatus;
 };
 
 function toRow(r: typeof subcontractorWorkers.$inferSelect): WorkerRow {
@@ -47,6 +54,11 @@ function toRow(r: typeof subcontractorWorkers.$inferSelect): WorkerRow {
     notes: r.notes,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
+    nationality: r.nationality,
+    workPermitType: r.workPermitType as WorkPermitType,
+    workPermitNumber: r.workPermitNumber,
+    workPermitExpiryDate: r.workPermitExpiryDate,
+    workPermitStatus: r.workPermitStatus as WorkPermitStatus,
   };
 }
 

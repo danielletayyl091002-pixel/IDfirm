@@ -15,7 +15,7 @@ import type { IncidentStatus } from "@/lib/db/schema";
 export async function reportIncidentAction(input: ReportInput) {
   return withPermission("INCIDENT_REPORT", {}, async (s) => {
     const r = await qReport(s.firmId, input, s.id);
-    revalidatePath("/dashboard/safety");
+    revalidatePath("/dashboard/safety/incidents");
     if (r.ok) revalidatePath(`/dashboard/projects/${input.projectId}`);
     return r;
   });
@@ -24,7 +24,7 @@ export async function reportIncidentAction(input: ReportInput) {
 export async function updateIncidentStatusAction(incidentId: string, newStatus: IncidentStatus) {
   return withPermission("INCIDENT_INVESTIGATE", {}, async (s) => {
     const r = await qUpdateStatus(s.firmId, incidentId, newStatus, s.id);
-    revalidatePath(`/dashboard/safety/${incidentId}`);
+    revalidatePath(`/dashboard/safety/incidents/${incidentId}`);
     return r;
   });
 }
@@ -32,7 +32,7 @@ export async function updateIncidentStatusAction(incidentId: string, newStatus: 
 export async function markMOMSubmittedAction(incidentId: string, reference: string) {
   return withPermission("INCIDENT_MOM_SUBMIT", {}, async (s) => {
     const r = await qMarkMOM(s.firmId, incidentId, reference, s.id);
-    revalidatePath(`/dashboard/safety/${incidentId}`);
+    revalidatePath(`/dashboard/safety/incidents/${incidentId}`);
     return r;
   });
 }
@@ -42,7 +42,7 @@ export async function closeIncidentAction(
 ) {
   return withPermission("INCIDENT_INVESTIGATE", {}, async (s) => {
     const r = await qClose(s.firmId, incidentId, rca, correctiveActions, s.id);
-    revalidatePath(`/dashboard/safety/${incidentId}`);
+    revalidatePath(`/dashboard/safety/incidents/${incidentId}`);
     return r;
   });
 }
@@ -52,7 +52,7 @@ export async function attachIncidentDocumentAction(
 ) {
   return withPermission("INCIDENT_INVESTIGATE", {}, async (s) => {
     const r = await qAttach(s.firmId, incidentId, documentId, s.id, caption);
-    revalidatePath(`/dashboard/safety/${incidentId}`);
+    revalidatePath(`/dashboard/safety/incidents/${incidentId}`);
     return r;
   });
 }

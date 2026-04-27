@@ -11,6 +11,8 @@ import { countPendingForUser } from "@/lib/db/queries/approvals";
 import { countPermitsNeedingAttention } from "@/lib/db/queries/permits";
 import { countExpiringComplianceForFirm } from "@/lib/db/queries/subcontractors";
 import { listProjectsRequiringSubs } from "@/lib/db/queries/subcontractor-assignments";
+import { countActiveDisputes } from "@/lib/db/queries/disputes-attention";
+import { countSafetyAttention } from "@/lib/db/queries/workplace-incidents-attention";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { hasPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db/client";
@@ -31,7 +33,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const currentUser = { id: session.userId, role };
 
   // Fetch sidebar badges — overdue takes priority (red), else today count (emerald).
-  const [overdue, today, pendingApprovals, permitsNeedingAttention, subsExpiringCompliance, subsUnassigned] = await Promise.all([
+  const [
+    overdue, today, pendingApprovals, permitsNeedingAttention,
+    subsExpiringCompliance, subsUnassigned,
+    activeDisputes, safetyAttention,
+  ] = await Promise.all([
     countMyOverdue(session.firmId, session.userId),
     countMyToday(session.firmId, session.userId),
     hasPermission(currentUser, "APPROVAL_VIEW_QUEUE")
@@ -45,6 +51,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
       : Promise.resolve(0),
     hasPermission(currentUser, "SUBCONTRACTOR_VIEW")
       ? listProjectsRequiringSubs(session.firmId).then((r) => r.length)
+      : Promise.resolve(0),
+    hasPermission(currentUser, "DISPUTE_VIEW")
+      ? countActiveDisputes(session.firmId)
+      : Promise.resolve(0),
+    hasPermission(currentUser, "INCIDENT_REPORT")
+      ? countSafetyAttention(session.firmId)
       : Promise.resolve(0),
   ]);
   const subsBadgeCount = subsExpiringCompliance + subsUnassigned;
@@ -66,6 +78,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     subcontractors: subsBadgeCount > 0
       ? { count: subsBadgeCount, tone: subsExpiringCompliance > 0 ? "red" : "emerald" }
       : undefined,
+    disputes: activeDisputes > 0 ? { count: activeDisputes, tone: "red" } : undefined,
+    safety: safetyAttention > 0 ? { count: safetyAttention, tone: "red" } : undefined,
   };
   // Silence imports whose use depends on feature flags.
   void sessionWithRole;

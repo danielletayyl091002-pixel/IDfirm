@@ -22,6 +22,8 @@ function toRow(r: typeof subcontractors.$inferSelect): SubcontractorRow {
     linkedVendorId: r.linkedVendorId,
     blacklistReason: r.blacklistReason,
     blacklistedAt: r.blacklistedAt?.toISOString() ?? null,
+    bizsafeLevel: r.bizsafeLevel,
+    bizsafeExpiryDate: r.bizsafeExpiryDate,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };

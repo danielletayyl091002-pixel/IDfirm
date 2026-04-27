@@ -1,8 +1,8 @@
-import { and, desc, eq, sql as dsql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, isNull, or, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import {
   casetrustDisputes, disputeEvents, projects,
-  type DisputeStatus, type DisputeCategory,
+  type DisputeStatus, type DisputeCategory, type UserRole,
 } from "@/lib/db/schema";
 
 // Atomic + event-sourced queries for CaseTrust disputes (slice 3D.2-A).
@@ -54,6 +54,13 @@ export type DisputeFilters = {
   status?: DisputeStatus;
   projectId?: string;
   category?: DisputeCategory;
+  /** Match disputes whose linked project name contains the search term. */
+  projectSearch?: string;
+  /** Restrict to disputes that have ever been escalated to CaseTrust. */
+  escalated?: boolean;
+  /** Role-aware visibility: non-privileged users see only disputes on
+   *  projects they own / are assigned to. */
+  viewer?: { id: string; role: UserRole };
 };
 
 const VALID_TRANSITIONS: Record<DisputeStatus, DisputeStatus[]> = {
@@ -69,12 +76,31 @@ export function canTransition(from: DisputeStatus, to: DisputeStatus): boolean {
   return VALID_TRANSITIONS[from]?.includes(to) ?? false;
 }
 
+function viewerProjectFilter(viewer: { id: string; role: UserRole } | undefined) {
+  if (!viewer) return undefined;
+  const r = viewer.role;
+  if (r === "owner" || r === "senior_designer" || r === "admin") return undefined;
+  if (r === "site_supervisor") return eq(projects.siteSupervisorUserId, viewer.id);
+  if (r === "contractor_external") {
+    return dsql`${viewer.id}::uuid = ANY(${projects.projectAccessList})`;
+  }
+  return or(
+    eq(projects.ownerUserId, viewer.id),
+    dsql`${viewer.id}::uuid = ANY(${projects.assignedDesignerUserIds})`,
+    dsql`${viewer.id}::uuid = ANY(${projects.projectAccessList})`,
+  );
+}
+
 export async function listDisputes(firmId: string, filters: DisputeFilters = {}): Promise<DisputeRow[]> {
   return withFirm(firmId, async (tx) => {
     const where = [
       filters.status ? eq(casetrustDisputes.status, filters.status) : undefined,
       filters.projectId ? eq(casetrustDisputes.projectId, filters.projectId) : undefined,
       filters.category ? eq(casetrustDisputes.category, filters.category) : undefined,
+      filters.projectSearch ? ilike(projects.name, `%${filters.projectSearch}%`) : undefined,
+      filters.escalated === true ? isNotNull(casetrustDisputes.escalatedAt) : undefined,
+      filters.escalated === false ? isNull(casetrustDisputes.escalatedAt) : undefined,
+      viewerProjectFilter(filters.viewer),
     ].filter(Boolean);
     const rows = await tx.select({ d: casetrustDisputes, projectName: projects.name })
       .from(casetrustDisputes)

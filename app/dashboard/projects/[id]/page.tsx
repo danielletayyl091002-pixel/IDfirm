@@ -28,6 +28,13 @@ import { PermitsPanel } from "./permits-panel";
 import { listAssignments, detectScheduleConflicts } from "@/lib/db/queries/subcontractor-assignments";
 import { listByTrade } from "@/lib/db/queries/subcontractors";
 import { SubcontractorsPanel } from "./subcontractors-panel";
+import { listDisputes } from "@/lib/db/queries/disputes";
+import { getByProject as getDepositByProject, listSchedule as listDepositSchedule } from "@/lib/db/queries/deposit-protection";
+import { ProjectDisputesSection } from "./_tabs/disputes-section";
+import { DepositProtectionCard } from "./_overview/deposit-protection-card";
+import { firms } from "@/lib/db/schema";
+import { db } from "@/lib/db/client";
+import { eq } from "drizzle-orm";
 import type { Trade } from "@/lib/db/schema";
 import { categoryLabels, hdbSubtypeLabels, hdbRoomTypeLabels, tenureLabels, categoryBadgeClass } from "@/lib/property/classification";
 import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
@@ -61,6 +68,26 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     ? hasPermission(sessionForPerms, "SUBCONTRACTOR_ASSIGN", { ownerId: project.ownerUserId ?? undefined })
     : false;
   const canApproveSubs = sessionForPerms ? hasPermission(sessionForPerms, "SUBCONTRACTOR_APPROVE_ASSIGNMENT") : false;
+  const canViewDisputes = sessionForPerms ? hasPermission(sessionForPerms, "DISPUTE_VIEW") : false;
+  const canRaiseDispute = sessionForPerms ? hasPermission(sessionForPerms, "DISPUTE_RAISE") : false;
+  const canReleaseDeposit = sessionForPerms ? hasPermission(sessionForPerms, "DEPOSIT_RELEASE") : false;
+
+  // Disputes scoped to this project (independent from viewer scoping —
+  // anyone who can see this project page already has visibility).
+  const projectDisputes = canViewDisputes
+    ? await listDisputes(s.firmId, { projectId: id })
+    : [];
+
+  // Deposit protection — only fetched if firm is CaseTrust-registered AND
+  // a protection row exists for this project.
+  const [firmRow] = await db.select({ casetrust: firms.casetrustRegistered }).from(firms).where(eq(firms.id, s.firmId));
+  const showDeposit = firmRow?.casetrust ?? false;
+  const depositProtection = showDeposit
+    ? await getDepositByProject(s.firmId, id)
+    : null;
+  const depositSchedule = depositProtection
+    ? await listDepositSchedule(s.firmId, depositProtection.id)
+    : [];
 
   // Project-scoped subcontractor data + per-assignment conflict detection.
   const projectAssignments = canViewSubs
@@ -295,6 +322,33 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 />
               </ContentCardBody>
             </ContentCard>
+          )}
+
+          {canViewDisputes && (
+            <ProjectDisputesSection
+              projectId={id}
+              clientId={project.clientId}
+              disputes={projectDisputes}
+              canRaise={canRaiseDispute}
+            />
+          )}
+
+          {showDeposit && depositProtection && (
+            <DepositProtectionCard
+              data={{
+                protection: {
+                  id: depositProtection.id,
+                  protectionStatus: depositProtection.protectionStatus,
+                  totalDepositCents: depositProtection.totalDepositCents,
+                  releasedCents: depositProtection.releasedCents,
+                  forfeitedCents: depositProtection.forfeitedCents,
+                  escrowProvider: depositProtection.escrowProvider,
+                  escrowReference: depositProtection.escrowReference,
+                },
+                schedule: depositSchedule,
+                canRelease: canReleaseDeposit,
+              }}
+            />
           )}
 
           {/* Linked quotes / contracts / invoices */}

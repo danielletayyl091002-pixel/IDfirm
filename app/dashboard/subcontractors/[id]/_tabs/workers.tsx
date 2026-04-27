@@ -2,15 +2,30 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { ContentCard, ContentCardBody } from "@/components/layout/content-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "@/components/ui/sonner";
-import { addWorkerAction, terminateWorkerAction } from "../../actions";
+import {
+  addWorkerAction, terminateWorkerAction,
+  bulkRefreshWorkPermitsAction,
+} from "../../actions";
 import type { WorkerRow } from "@/lib/db/queries/subcontractor-workers";
+import { PermitDialog, permitStatusPillClass } from "../_dialogs/permit-dialog";
+
+const PERMIT_LABELS: Record<string, string> = {
+  citizen: "Citizen", pr: "PR", s_pass: "S Pass", work_permit: "WP",
+  employment_pass: "EP", not_applicable: "—", other: "Other",
+};
+
+function maskPermit(num: string | null): string {
+  if (!num) return "—";
+  if (num.length <= 4) return `••••${num}`;
+  return `••••${num.slice(-4)}`;
+}
 
 export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers: WorkerRow[]; canEdit: boolean }) {
   const router = useRouter();
@@ -19,6 +34,7 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
   const [name, setName] = React.useState("");
   const [role, setRole] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  const [permitDialogWorker, setPermitDialogWorker] = React.useState<WorkerRow | null>(null);
 
   async function add() {
     if (!name.trim()) return;
@@ -43,14 +59,30 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
     } finally { setPending(false); }
   }
 
+  async function refresh() {
+    setPending(true);
+    try {
+      const r = await bulkRefreshWorkPermitsAction();
+      if (r && "updated" in r) { toast.success(`Refreshed ${r.updated} workers`); router.refresh(); }
+      else toast.error("Failed");
+    } finally { setPending(false); }
+  }
+
   return (
     <ContentCard>
       <ContentCardBody>
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm text-muted-foreground">{workers.length} worker{workers.length === 1 ? "" : "s"}</div>
-          {canEdit && !open && (
-            <Button size="sm" onClick={() => setOpen(true)}><Plus className="mr-1 h-3 w-3" /> Add worker</Button>
-          )}
+          <div className="flex gap-2">
+            {canEdit && (
+              <Button size="sm" variant="outline" onClick={refresh} disabled={pending}>
+                <RefreshCw className="mr-1 h-3 w-3" /> Refresh permit statuses
+              </Button>
+            )}
+            {canEdit && !open && (
+              <Button size="sm" onClick={() => setOpen(true)}><Plus className="mr-1 h-3 w-3" /> Add worker</Button>
+            )}
+          </div>
         </div>
         {open && (
           <div className="mb-4 rounded-md border bg-muted/30 p-3">
@@ -73,8 +105,14 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Phone</TableHead>
-                <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Permit type</TableHead>
+                <TableHead>Permit #</TableHead>
+                <TableHead>Expiry</TableHead>
+                <TableHead>Permit status</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -82,7 +120,14 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
                 <TableRow key={w.id}>
                   <TableCell>{w.name}</TableCell>
                   <TableCell className="text-xs">{w.role ?? "—"}</TableCell>
-                  <TableCell className="text-xs">{w.phone ?? "—"}</TableCell>
+                  <TableCell className="text-xs">{PERMIT_LABELS[w.workPermitType] ?? w.workPermitType}</TableCell>
+                  <TableCell className="text-xs font-mono">{maskPermit(w.workPermitNumber)}</TableCell>
+                  <TableCell className="text-xs tabular-nums">{w.workPermitExpiryDate ?? "—"}</TableCell>
+                  <TableCell>
+                    <span className={`rounded-full px-2 py-0.5 text-xs ${permitStatusPillClass(w.workPermitStatus)}`}>
+                      {w.workPermitStatus.replace(/_/g, " ")}
+                    </span>
+                  </TableCell>
                   <TableCell>
                     <span className={`rounded-full px-2 py-0.5 text-xs ${
                       w.status === "active" ? "bg-success/15 text-success" :
@@ -91,14 +136,27 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
                     }`}>{w.status}</span>
                   </TableCell>
                   <TableCell className="text-right">
-                    {canEdit && w.status !== "terminated" && (
-                      <Button size="sm" variant="ghost" onClick={() => terminate(w.id)} disabled={pending}>Terminate</Button>
-                    )}
+                    <div className="flex justify-end gap-1">
+                      {canEdit && (
+                        <Button size="sm" variant="ghost" onClick={() => setPermitDialogWorker(w)} disabled={pending}>
+                          Edit permit
+                        </Button>
+                      )}
+                      {canEdit && w.status !== "terminated" && (
+                        <Button size="sm" variant="ghost" onClick={() => terminate(w.id)} disabled={pending}>Terminate</Button>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+        )}
+        {permitDialogWorker && (
+          <PermitDialog
+            worker={permitDialogWorker} subId={subId}
+            onClose={() => setPermitDialogWorker(null)}
+          />
         )}
       </ContentCardBody>
     </ContentCard>

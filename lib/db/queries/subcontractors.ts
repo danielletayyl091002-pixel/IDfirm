@@ -34,6 +34,8 @@ export type SubcontractorRow = {
   linkedVendorId: string | null;
   blacklistReason: string | null;
   blacklistedAt: string | null;
+  bizsafeLevel: string | null;
+  bizsafeExpiryDate: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -54,6 +56,8 @@ function toRow(r: typeof subcontractors.$inferSelect): SubcontractorRow {
     linkedVendorId: r.linkedVendorId,
     blacklistReason: r.blacklistReason,
     blacklistedAt: r.blacklistedAt?.toISOString() ?? null,
+    bizsafeLevel: r.bizsafeLevel,
+    bizsafeExpiryDate: r.bizsafeExpiryDate,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };
