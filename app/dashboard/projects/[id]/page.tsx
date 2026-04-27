@@ -25,6 +25,10 @@ import { DailyLogsPanel } from "./daily-logs-panel";
 import { LinkedEntitiesPanel } from "@/components/linked-entities/linked-panel";
 import { listPermitsForProject } from "@/lib/db/queries/permits";
 import { PermitsPanel } from "./permits-panel";
+import { listAssignments, detectScheduleConflicts } from "@/lib/db/queries/subcontractor-assignments";
+import { listByTrade } from "@/lib/db/queries/subcontractors";
+import { SubcontractorsPanel } from "./subcontractors-panel";
+import type { Trade } from "@/lib/db/schema";
 import { categoryLabels, hdbSubtypeLabels, hdbRoomTypeLabels, tenureLabels, categoryBadgeClass } from "@/lib/property/classification";
 import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
 import { hasPermission } from "@/lib/auth/permissions";
@@ -52,6 +56,40 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
   ]);
   const canCreatePermit = sessionForPerms ? hasPermission(sessionForPerms, "PERMIT_CREATE") : false;
   const canViewPermits = sessionForPerms ? hasPermission(sessionForPerms, "PERMIT_VIEW") : false;
+  const canViewSubs = sessionForPerms ? hasPermission(sessionForPerms, "SUBCONTRACTOR_VIEW") : false;
+  const canAssignSubs = sessionForPerms
+    ? hasPermission(sessionForPerms, "SUBCONTRACTOR_ASSIGN", { ownerId: project.ownerUserId ?? undefined })
+    : false;
+  const canApproveSubs = sessionForPerms ? hasPermission(sessionForPerms, "SUBCONTRACTOR_APPROVE_ASSIGNMENT") : false;
+
+  // Project-scoped subcontractor data + per-assignment conflict detection.
+  const projectAssignments = canViewSubs
+    ? await listAssignments(s.firmId, { projectId: id })
+    : [];
+  const candidatesByTrade: Record<string, Awaited<ReturnType<typeof listByTrade>>> = {};
+  if (canViewSubs && canAssignSubs) {
+    const TRADES_ALL: Trade[] = [
+      "carpentry","tiling","painting","electrical","plumbing",
+      "ceiling_partition","glasswork","aircon_mep","general","specialist",
+    ];
+    await Promise.all(TRADES_ALL.map(async (t) => {
+      candidatesByTrade[t] = await listByTrade(s.firmId, t, { preferredFirst: true });
+    }));
+  }
+  const projectStart = project.startDate ?? null;
+  const projectEnd = project.targetCompletionDate ?? null;
+  const conflictsByAssignment: Record<string, string[]> = {};
+  if (canViewSubs && projectStart && projectEnd) {
+    for (const a of projectAssignments) {
+      if (a.status !== "proposed" && a.status !== "engaged") continue;
+      const startD = a.startDate ?? projectStart;
+      const endD = a.endDate ?? projectEnd;
+      const cs = await detectScheduleConflicts(s.firmId, a.subcontractorId, startD, endD, a.id);
+      if (cs.length > 0) {
+        conflictsByAssignment[a.id] = cs.map((c) => `${c.projectName ?? "Project"} (${c.startDate}→${c.endDate}, ${c.status})`);
+      }
+    }
+  }
   const userOptions = firmUsers.map((u) => ({ id: u.id, name: u.name }));
 
   // Derived stats.
@@ -237,6 +275,24 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               <ContentCardHeader title="Permits" subtitle={`${projectPermits.length} permit${projectPermits.length === 1 ? "" : "s"}`} />
               <ContentCardBody>
                 <PermitsPanel projectId={id} initialPermits={projectPermits} canCreate={canCreatePermit} />
+              </ContentCardBody>
+            </ContentCard>
+          )}
+
+          {canViewSubs && (
+            <ContentCard>
+              <ContentCardHeader title="Subcontractors" subtitle={`${projectAssignments.length} assignment${projectAssignments.length === 1 ? "" : "s"}`} />
+              <ContentCardBody>
+                <SubcontractorsPanel
+                  projectId={id}
+                  projectStartDate={projectStart}
+                  projectEndDate={projectEnd}
+                  assignments={projectAssignments}
+                  candidatesByTrade={candidatesByTrade}
+                  conflicts={conflictsByAssignment}
+                  canAssign={canAssignSubs}
+                  canApprove={canApproveSubs}
+                />
               </ContentCardBody>
             </ContentCard>
           )}

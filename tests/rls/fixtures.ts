@@ -34,9 +34,17 @@ export const FIRM_SCOPED_TABLES = [
   "report_runs",
   "firm_contract_templates",
   "comms_messages",
+  // ── Slice 3E: Subcontractors ─────────────────────────────────────
+  "subcontractors",
+  "subcontractor_workers",
+  "subcontractor_rate_cards",
+  "subcontractor_project_assignments",
+  "subcontractor_availability",
+  "subcontractor_compliance_docs",
+  "subcontractor_ratings",
 ] as const;
 
-export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences"] as const;
+export const NON_ID_FIRM_SCOPED_TABLES = ["number_sequences", "subcontractor_metrics"] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */
 export const BESPOKE_RLS_TABLES = ["report_definitions"] as const;

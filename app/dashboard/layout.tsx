@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { countMyOverdue, countMyToday } from "@/lib/db/queries/tasks";
 import { countPendingForUser } from "@/lib/db/queries/approvals";
 import { countPermitsNeedingAttention } from "@/lib/db/queries/permits";
+import { countExpiringComplianceForFirm } from "@/lib/db/queries/subcontractors";
+import { listProjectsRequiringSubs } from "@/lib/db/queries/subcontractor-assignments";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { hasPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db/client";
@@ -29,7 +31,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const currentUser = { id: session.userId, role };
 
   // Fetch sidebar badges — overdue takes priority (red), else today count (emerald).
-  const [overdue, today, pendingApprovals, permitsNeedingAttention] = await Promise.all([
+  const [overdue, today, pendingApprovals, permitsNeedingAttention, subsExpiringCompliance, subsUnassigned] = await Promise.all([
     countMyOverdue(session.firmId, session.userId),
     countMyToday(session.firmId, session.userId),
     hasPermission(currentUser, "APPROVAL_VIEW_QUEUE")
@@ -38,7 +40,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
     hasPermission(currentUser, "PERMIT_VIEW")
       ? countPermitsNeedingAttention(session.firmId)
       : Promise.resolve(0),
+    hasPermission(currentUser, "SUBCONTRACTOR_VIEW")
+      ? countExpiringComplianceForFirm(session.firmId, 30)
+      : Promise.resolve(0),
+    hasPermission(currentUser, "SUBCONTRACTOR_VIEW")
+      ? listProjectsRequiringSubs(session.firmId).then((r) => r.length)
+      : Promise.resolve(0),
   ]);
+  const subsBadgeCount = subsExpiringCompliance + subsUnassigned;
   // Today badge = any action-required count > 0 (overdue tasks OR pending
   // approvals the user can review OR tasks due today). A rendered dot in
   // the sidebar signals the user should open the Today view.
@@ -54,6 +63,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         : undefined,
     approvals: pendingApprovals > 0 ? { count: pendingApprovals, tone: "emerald" } : undefined,
     permits: permitsNeedingAttention > 0 ? { count: permitsNeedingAttention, tone: "red" } : undefined,
+    subcontractors: subsBadgeCount > 0
+      ? { count: subsBadgeCount, tone: subsExpiringCompliance > 0 ? "red" : "emerald" }
+      : undefined,
   };
   // Silence imports whose use depends on feature flags.
   void sessionWithRole;

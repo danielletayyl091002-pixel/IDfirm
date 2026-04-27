@@ -37,6 +37,9 @@ async function check1_rls() {
       "supplier_invoices","supplier_invoice_line_items","payment_runs","payment_run_items",
       "ingestion_sources","documents","events","integrations","sync_runs",
       "metrics_snapshots","report_runs","report_definitions",
+      "subcontractors","subcontractor_workers","subcontractor_rate_cards",
+      "subcontractor_project_assignments","subcontractor_availability",
+      "subcontractor_compliance_docs","subcontractor_ratings","subcontractor_metrics",
     ];
 
     const missing: string[] = [];

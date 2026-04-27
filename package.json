@@ -14,7 +14,8 @@
     "db:reset": "tsx scripts/reset.ts",
     "test": "vitest run",
     "test:rls": "vitest run tests/rls",
-    "audit:phase1": "tsx scripts/audit-phase1.ts"
+    "audit:phase1": "tsx scripts/audit-phase1.ts",
+    "verify:subcontractors": "tsx scripts/verify-subcontractors.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

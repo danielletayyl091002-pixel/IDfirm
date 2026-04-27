@@ -457,6 +457,8 @@ export const vendors = pgTable(
     bankAccount: text("bank_account"), // bytea in SQL; surfaced as base64 at the app boundary (Phase 2)
     contactEmail: text("contact_email"),
     xeroContactId: text("xero_contact_id"),
+    /** Bidirectional vendor↔subcontractor link (slice 3E). FK added in 0019. */
+    linkedSubcontractorId: uuid("linked_subcontractor_id"),
     ...timestamps,
   },
   (t) => [index("vendors_firm_id_idx").on(t.firmId)]
@@ -809,6 +811,14 @@ export const FIRM_SCOPED_TABLES = [
   // Phase 3D.1
   "permits",
   "permit_events",
+  // Phase 3E (subcontractors)
+  "subcontractors",
+  "subcontractor_workers",
+  "subcontractor_rate_cards",
+  "subcontractor_project_assignments",
+  "subcontractor_availability",
+  "subcontractor_compliance_docs",
+  "subcontractor_ratings",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
@@ -816,6 +826,7 @@ export const NON_ID_FIRM_SCOPED_TABLES = [
   "number_sequences", "entity_tags",
   "vendor_metrics", "client_metrics", "project_metrics", "designer_metrics",
   "contractor_project_access",
+  "subcontractor_metrics",
 ] as const;
 
 export const commsMessages = pgTable(
@@ -967,6 +978,198 @@ export const propertyAttributeRules = pgTable(
       t.propertyCategory, t.hdbSubtype, t.hdbRoomType, t.active,
     ),
   ],
+);
+
+// ─── 0019_subcontractors (slice 3E) ────────────────────────────────────
+
+export const trade = pgEnum("trade", [
+  "carpentry", "tiling", "painting", "electrical", "plumbing",
+  "ceiling_partition", "glasswork", "aircon_mep", "general", "specialist",
+]);
+export type Trade = (typeof trade.enumValues)[number];
+
+export const subcontractorStatus = pgEnum("subcontractor_status", [
+  "active", "inactive", "blacklisted", "pending_review",
+]);
+export type SubcontractorStatus = (typeof subcontractorStatus.enumValues)[number];
+
+export const subcontractorEngagementStatus = pgEnum("subcontractor_engagement_status", [
+  "proposed", "engaged", "completed", "cancelled",
+]);
+export type SubcontractorEngagementStatus = (typeof subcontractorEngagementStatus.enumValues)[number];
+
+export const workerStatus = pgEnum("worker_status", ["active", "on_leave", "terminated"]);
+export type WorkerStatus = (typeof workerStatus.enumValues)[number];
+
+export const subcontractors = pgTable(
+  "subcontractors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    companyName: text("company_name"),
+    trades: trade("trades").array().notNull().default(sql`ARRAY[]::trade[]`),
+    status: subcontractorStatus("status").notNull().default("active"),
+    preferred: boolean("preferred").notNull().default(false),
+    contactName: text("contact_name"),
+    contactPhone: text("contact_phone"),
+    contactEmail: text("contact_email"),
+    uen: text("uen"),
+    notes: text("notes"),
+    linkedVendorId: uuid("linked_vendor_id"),
+    blacklistReason: text("blacklist_reason"),
+    blacklistedAt: timestamp("blacklisted_at", { withTimezone: true }),
+    blacklistedByUserId: uuid("blacklisted_by_user_id"),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("subcontractors_firm_idx").on(t.firmId),
+    index("subcontractors_status_idx").on(t.firmId, t.status),
+  ]
+);
+
+export const subcontractorWorkers = pgTable(
+  "subcontractor_workers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    name: text("name").notNull(),
+    role: text("role"),
+    phone: text("phone"),
+    nricLast4: text("nric_last4"),
+    trade: trade("trade"),
+    status: workerStatus("status").notNull().default("active"),
+    hiredAt: date("hired_at"),
+    terminatedAt: date("terminated_at"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("scw_sub_idx").on(t.firmId, t.subcontractorId, t.status)]
+);
+
+export const subcontractorRateCards = pgTable(
+  "subcontractor_rate_cards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    trade: trade("trade").notNull(),
+    unit: text("unit").notNull(),
+    rateCents: integer("rate_cents").notNull(),
+    currency: text("currency").notNull().default("SGD"),
+    effectiveFrom: date("effective_from").notNull().defaultNow(),
+    effectiveTo: date("effective_to"),
+    supersededById: uuid("superseded_by_id"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("scrc_sub_trade_eff_idx").on(t.firmId, t.subcontractorId, t.trade, t.effectiveFrom)]
+);
+
+export const subcontractorProjectAssignments = pgTable(
+  "subcontractor_project_assignments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    trade: trade("trade").notNull(),
+    status: subcontractorEngagementStatus("status").notNull().default("proposed"),
+    scopeSummary: text("scope_summary"),
+    startDate: date("start_date"),
+    endDate: date("end_date"),
+    agreedRateCents: integer("agreed_rate_cents"),
+    agreedUnit: text("agreed_unit"),
+    rateCardId: uuid("rate_card_id"),
+    proposedByUserId: uuid("proposed_by_user_id"),
+    approvedByUserId: uuid("approved_by_user_id"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [
+    index("scpa_sub_idx").on(t.firmId, t.subcontractorId, t.status),
+    index("scpa_project_idx").on(t.firmId, t.projectId, t.status),
+  ]
+);
+
+export const subcontractorAvailability = pgTable(
+  "subcontractor_availability",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    kind: text("kind").notNull().default("available"),
+    linkedAssignmentId: uuid("linked_assignment_id"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("sca_sub_dates_idx").on(t.firmId, t.subcontractorId, t.startDate, t.endDate)]
+);
+
+export const subcontractorComplianceDocs = pgTable(
+  "subcontractor_compliance_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    docType: text("doc_type").notNull(),
+    reference: text("reference"),
+    issuer: text("issuer"),
+    issuedOn: date("issued_on"),
+    expiresOn: date("expires_on"),
+    status: text("status").notNull().default("valid"),
+    documentId: uuid("document_id"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("sccd_sub_idx").on(t.firmId, t.subcontractorId)]
+);
+
+export const subcontractorMetrics = pgTable(
+  "subcontractor_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    totalAssignments: integer("total_assignments").notNull().default(0),
+    activeAssignments: integer("active_assignments").notNull().default(0),
+    completedAssignments: integer("completed_assignments").notNull().default(0),
+    cancelledAssignments: integer("cancelled_assignments").notNull().default(0),
+    onTimeRateBps: integer("on_time_rate_bps"),
+    avgRatingBps: integer("avg_rating_bps"),
+    disputeRateBps: integer("dispute_rate_bps"),
+    complianceCurrencyBps: integer("compliance_currency_bps"),
+    reliabilityScoreBps: integer("reliability_score_bps"),
+    lastAssignmentAt: timestamp("last_assignment_at", { withTimezone: true }),
+  },
+  (t) => [index("scm_firm_idx").on(t.firmId)]
+);
+
+export const subcontractorRatings = pgTable(
+  "subcontractor_ratings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    assignmentId: uuid("assignment_id").notNull(),
+    ratedByUserId: uuid("rated_by_user_id"),
+    rating: integer("rating").notNull(),
+    onTime: boolean("on_time"),
+    quality: integer("quality"),
+    communication: integer("communication"),
+    disputeFlagged: boolean("dispute_flagged").notNull().default(false),
+    comments: text("comments"),
+    ...timestamps,
+  },
+  (t) => [index("scr_sub_idx").on(t.firmId, t.subcontractorId)]
 );
 
 // ─── 0015_roles_permissions_approvals ────────────────────────────────

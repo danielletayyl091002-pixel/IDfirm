@@ -14,8 +14,11 @@ import { MyWorkSection } from "./_sections/my-work-section";
 import { FirmSignalsSection } from "./_sections/firm-signals-section";
 import { ActivitySection } from "./_sections/activity-section";
 import { PermitsSection } from "./_sections/permits-section";
+import { SubcontractorAttentionSection, type SubcontractorAttentionData } from "./_sections/subcontractor-attention";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
+import { getExpiring } from "@/lib/db/queries/subcontractor-compliance";
+import { listProjectsRequiringSubs, listDoubleBookingConflicts } from "@/lib/db/queries/subcontractor-assignments";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +32,19 @@ export default async function TodayPage() {
   const [overduePermits, expiringPermits] = canViewPermits
     ? await Promise.all([getOverduePermits(s.firmId), getPermitsExpiringWithin(s.firmId, 30)])
     : [[], []];
+  const canViewSubs = hasPermission(s, "SUBCONTRACTOR_VIEW");
+  const subData: SubcontractorAttentionData = canViewSubs
+    ? await Promise.all([
+        getExpiring(s.firmId, 30),
+        // Designer-scoped: only their projects. Privileged roles see firm-wide.
+        listProjectsRequiringSubs(s.firmId,
+          s.role === "designer" || s.role === "site_supervisor" ? s.id : undefined),
+        listDoubleBookingConflicts(s.firmId),
+      ]).then(([expiringCompliance, unassignedProjects, doubleBookings]) =>
+        ({ expiringCompliance, unassignedProjects, doubleBookings })
+      )
+    : { expiringCompliance: [], unassignedProjects: [], doubleBookings: [] };
+
   const permitsNeedingAttention = (() => {
     const seen = new Set<string>();
     const out: typeof overduePermits = [];
@@ -109,6 +125,7 @@ export default async function TodayPage() {
       <CommsSection rows={view.unrespondedClientMessages} />
       <ScheduleSection visits={view.todaysSiteVisits} needLogs={view.projectsNeedingDailyLog} />
       <PermitsSection rows={permitsNeedingAttention} />
+      {canViewSubs && <SubcontractorAttentionSection data={subData} />}
       <MyWorkSection view={view} />
       {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
         <FirmSignalsSection metrics={view.firmMetrics} />

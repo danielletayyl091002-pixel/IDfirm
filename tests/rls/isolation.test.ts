@@ -106,6 +106,13 @@ function minimalInsert(table: string, firmId: string): string {
     report_runs: `INSERT INTO report_runs (firm_id, definition_id) VALUES ('${firmId}', '${newUuid}')`,
     firm_contract_templates: `INSERT INTO firm_contract_templates (firm_id, version, content_md) VALUES ('${firmId}', 'verify-${Math.random()}', 'x')`,
     comms_messages: `INSERT INTO comms_messages (firm_id, client_id, direction, channel, body) VALUES ('${firmId}', '${newUuid}', 'outbound', 'phone_note', 'x')`,
+    subcontractors: `INSERT INTO subcontractors (firm_id, name) VALUES ('${firmId}', 'rls-${Math.random()}')`,
+    subcontractor_workers: `INSERT INTO subcontractor_workers (firm_id, subcontractor_id, name) VALUES ('${firmId}', '${newUuid}', 'rls-worker')`,
+    subcontractor_rate_cards: `INSERT INTO subcontractor_rate_cards (firm_id, subcontractor_id, trade, unit, rate_cents) VALUES ('${firmId}', '${newUuid}', 'painting', 'sqft', 100)`,
+    subcontractor_project_assignments: `INSERT INTO subcontractor_project_assignments (firm_id, subcontractor_id, project_id, trade) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 'painting')`,
+    subcontractor_availability: `INSERT INTO subcontractor_availability (firm_id, subcontractor_id, start_date, end_date, kind) VALUES ('${firmId}', '${newUuid}', '2026-04-01', '2026-04-02', 'available')`,
+    subcontractor_compliance_docs: `INSERT INTO subcontractor_compliance_docs (firm_id, subcontractor_id, doc_type) VALUES ('${firmId}', '${newUuid}', 'bizfile')`,
+    subcontractor_ratings: `INSERT INTO subcontractor_ratings (firm_id, subcontractor_id, assignment_id, rating) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 4)`,
   };
   const stmt = rows[table];
   if (!stmt) throw new Error(`minimalInsert: no template for ${table}`);
@@ -400,4 +407,54 @@ describe("RLS isolation — FORCE + current_firm_id()", () => {
   // TODO(phase2): add Case C-i — Firm A reads a global report_definitions
   // row (firm_id IS NULL). Requires an admin role with BYPASSRLS to seed
   // the global; deferred until Phase 2.
+});
+
+// ─── Slice 3E: Per-table cross-firm SELECT denial ───────────────────────
+//
+// Each new subcontractor table gets its own focused case. The Cases A/B/C/E/F
+// loops above already iterate over these tables, but the spec calls for
+// dedicated per-table assertions so a regression on a single table is
+// pinpoint-flagged in the test output rather than buried inside a loop.
+const SUBCONTRACTOR_TABLES = [
+  "subcontractors",
+  "subcontractor_workers",
+  "subcontractor_rate_cards",
+  "subcontractor_project_assignments",
+  "subcontractor_availability",
+  "subcontractor_compliance_docs",
+  "subcontractor_ratings",
+] as const;
+
+describe("RLS isolation — slice 3E subcontractor tables", () => {
+  for (const t of SUBCONTRACTOR_TABLES) {
+    it(`${t}: Firm B cannot SELECT Firm A rows by direct PK lookup`, async () => {
+      const aIds = await asFirm(FIRM_A, async (tx) => {
+        const rows = await tx.unsafe(`SELECT id FROM ${t} LIMIT 5`);
+        return (rows as unknown as { id: string }[]).map((r) => r.id);
+      });
+      // subcontractor_metrics has a composite PK (no `id`) — covered separately.
+      expect(aIds.length, `${t}: seed must populate at least 1 Firm A row`).toBeGreaterThanOrEqual(1);
+      const seen = await asFirm(FIRM_B, async (tx) => {
+        const idList = aIds.map((i) => `'${i}'`).join(",");
+        const rows = await tx.unsafe(`SELECT count(*)::int AS n FROM ${t} WHERE id IN (${idList})`);
+        return (rows[0] as unknown as { n: number }).n;
+      });
+      expect(seen, `${t}: Firm B leaked Firm A rows`).toBe(0);
+    });
+  }
+
+  it("subcontractor_metrics: Firm B cannot SELECT Firm A composite-PK rows", async () => {
+    const aRows = await asFirm(FIRM_A, async (tx) =>
+      tx.unsafe(`SELECT subcontractor_id FROM subcontractor_metrics LIMIT 5`),
+    ) as unknown as { subcontractor_id: string }[];
+    expect(aRows.length).toBeGreaterThanOrEqual(1);
+    const seen = await asFirm(FIRM_B, async (tx) => {
+      const idList = aRows.map((r) => `'${r.subcontractor_id}'`).join(",");
+      const rows = await tx.unsafe(
+        `SELECT count(*)::int AS n FROM subcontractor_metrics WHERE subcontractor_id IN (${idList})`,
+      );
+      return (rows[0] as unknown as { n: number }).n;
+    });
+    expect(seen).toBe(0);
+  });
 });

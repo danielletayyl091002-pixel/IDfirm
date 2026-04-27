@@ -72,6 +72,16 @@ export const PERMISSIONS = {
   PERMIT_SUBMIT:               ["owner", "senior_designer", "admin"],
   PERMIT_RECORD_DECISION:      ["owner", "senior_designer", "admin"],
   PERMIT_OVERRIDE_GATE:        ["owner"],
+
+  // ── Subcontractors (slice 3E) ──────────────────────────────────────
+  SUBCONTRACTOR_VIEW:               ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  SUBCONTRACTOR_CREATE:             ["owner", "senior_designer", "admin"],
+  SUBCONTRACTOR_EDIT:               ["owner", "senior_designer", "admin"],
+  SUBCONTRACTOR_BLACKLIST:          ["owner"],
+  SUBCONTRACTOR_ASSIGN:             ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin", "site_supervisor"],
+  SUBCONTRACTOR_APPROVE_ASSIGNMENT: ["owner", "senior_designer"],
+  SUBCONTRACTOR_RATE:               ["owner", "senior_designer", DESIGNER_IF_OWNER],
+  SUBCONTRACTOR_RATE_CARD_EDIT:     ["owner", "senior_designer", "admin"],
 } as const satisfies Record<string, readonly RoleOrMarker[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

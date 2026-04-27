@@ -497,6 +497,263 @@ async function seedFirm(opts: {
       console.warn(`[seed:permits] ${opts.slug}: ${advanced.length} advanced-phase project(s) without permits — manual review needed:`,
         advanced.map((a) => a.name));
     }
+
+    // ─── Slice 3E: Subcontractors seed (idempotent by name within firm) ───
+    const subSpecs: Array<{ name: string; trades: string[]; preferred?: boolean; status?: string }> = [
+      { name: `[3E] Carpentry Co (${opts.slug})`, trades: ["carpentry"], preferred: true },
+      { name: `[3E] TilingMaster (${opts.slug})`, trades: ["tiling"] },
+      { name: `[3E] Spark Electrical (${opts.slug})`, trades: ["electrical", "general"] },
+      { name: `[3E] Painters Plus (${opts.slug})`, trades: ["painting"] },
+      { name: `[3E] AC & MEP Pro (${opts.slug})`, trades: ["aircon_mep", "plumbing"] },
+    ];
+    const subIds: Record<string, string> = {};
+    for (const sp of subSpecs) {
+      const tradesArr = sp.trades.map((t) => `'${t}'::trade`).join(",");
+      const [row] = await tx<{ id: string }[]>`
+        WITH ins AS (
+          INSERT INTO subcontractors (firm_id, name, trades, preferred, status, contact_email, uen)
+          SELECT ${opts.firmId}, ${sp.name},
+                 ARRAY[${tx.unsafe(tradesArr)}]::trade[],
+                 ${sp.preferred ?? false},
+                 ${sp.status ?? "active"}::subcontractor_status,
+                 ${`ops+${sp.name.replace(/[^a-z]+/gi, "").toLowerCase().slice(0, 12)}@sub.sg`},
+                 ${`S-${opts.uen}-${sp.name.length}`}
+          WHERE NOT EXISTS (SELECT 1 FROM subcontractors WHERE firm_id=${opts.firmId} AND name=${sp.name})
+          RETURNING id
+        )
+        SELECT id FROM ins
+        UNION ALL
+        SELECT id FROM subcontractors WHERE firm_id=${opts.firmId} AND name=${sp.name}
+        LIMIT 1
+      `;
+      subIds[sp.name] = row!.id;
+    }
+
+    // 1 dual-entity: link first sub to existing demo vendor.
+    const firstSubId = subIds[subSpecs[0]!.name]!;
+    await tx`
+      UPDATE subcontractors SET linked_vendor_id=${vendor!.id}, updated_at=now()
+      WHERE id=${firstSubId} AND linked_vendor_id IS NULL
+    `;
+    await tx`
+      UPDATE vendors SET linked_subcontractor_id=${firstSubId}, updated_at=now()
+      WHERE id=${vendor!.id}
+    `;
+
+    // 3-5 workers per sub.
+    for (const subName of Object.keys(subIds)) {
+      const sid = subIds[subName]!;
+      const workerCount = 3 + (subName.length % 3);
+      for (let i = 1; i <= workerCount; i++) {
+        const wname = `[3E] ${subName.replace("[3E] ","").split(" ")[0]} Worker ${i}`;
+        await tx`
+          INSERT INTO subcontractor_workers (firm_id, subcontractor_id, name, role, phone, status)
+          SELECT ${opts.firmId}, ${sid}, ${wname}, ${i === 1 ? "lead" : "crew"},
+                 ${`+65${90000000 + i * 1111}`}, 'active'::worker_status
+          WHERE NOT EXISTS (
+            SELECT 1 FROM subcontractor_workers WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid} AND name=${wname}
+          )
+        `;
+      }
+    }
+
+    // Current rate card per (sub, primary trade).
+    for (const sp of subSpecs) {
+      const sid = subIds[sp.name]!;
+      const primaryTrade = sp.trades[0]!;
+      const rate = 1500 + (sp.name.length * 50);
+      await tx`
+        INSERT INTO subcontractor_rate_cards (firm_id, subcontractor_id, trade, unit, rate_cents, currency, effective_from)
+        SELECT ${opts.firmId}, ${sid}, ${primaryTrade}::trade, 'sqft', ${rate}, 'SGD', CURRENT_DATE
+        WHERE NOT EXISTS (
+          SELECT 1 FROM subcontractor_rate_cards
+          WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid} AND trade=${primaryTrade}::trade AND effective_to IS NULL
+        )
+      `;
+    }
+
+    // 2-3 superseded rate cards on the carpentry sub.
+    {
+      const carpId = subIds[subSpecs[0]!.name]!;
+      const histCount = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM subcontractor_rate_cards
+        WHERE firm_id=${opts.firmId} AND subcontractor_id=${carpId} AND effective_to IS NOT NULL
+      `;
+      if ((histCount[0]?.n ?? 0) === 0) {
+        await tx`
+          INSERT INTO subcontractor_rate_cards (firm_id, subcontractor_id, trade, unit, rate_cents,
+                                                 effective_from, effective_to, notes)
+          VALUES
+            (${opts.firmId}, ${carpId}, 'carpentry'::trade, 'sqft', 1200,
+              (CURRENT_DATE - INTERVAL '180 days')::date, (CURRENT_DATE - INTERVAL '90 days')::date, 'Initial rate'),
+            (${opts.firmId}, ${carpId}, 'carpentry'::trade, 'sqft', 1350,
+              (CURRENT_DATE - INTERVAL '90 days')::date, (CURRENT_DATE - INTERVAL '1 days')::date, 'Q3 increase')
+        `;
+      }
+    }
+
+    // Assignments mixed across firm projects.
+    const subList = Object.values(subIds);
+    const projectsForAssign = await tx<{ id: string }[]>`
+      SELECT id FROM projects WHERE firm_id=${opts.firmId} ORDER BY created_at ASC LIMIT 3
+    `;
+    const lifecycleStatuses = ["proposed", "engaged", "completed", "engaged", "proposed"] as const;
+    for (let i = 0; i < Math.min(5, subList.length * Math.max(1, projectsForAssign.length)); i++) {
+      const subId = subList[i % subList.length]!;
+      const projId = projectsForAssign[i % Math.max(1, projectsForAssign.length)]?.id;
+      if (!projId) break;
+      const status = lifecycleStatuses[i % lifecycleStatuses.length]!;
+      const trade = ["painting","tiling","carpentry","electrical","plumbing"][i % 5]!;
+      const start = `(CURRENT_DATE + INTERVAL '${i * 5} days')::date`;
+      const end = `(CURRENT_DATE + INTERVAL '${i * 5 + 7} days')::date`;
+      await tx`
+        INSERT INTO subcontractor_project_assignments
+          (firm_id, subcontractor_id, project_id, trade, status, start_date, end_date,
+           agreed_rate_cents, agreed_unit, scope_summary, approved_at, approved_by_user_id, completed_at)
+        SELECT ${opts.firmId}, ${subId}, ${projId}, ${trade}::trade, ${status}::subcontractor_engagement_status,
+               ${tx.unsafe(start)}, ${tx.unsafe(end)},
+               2000, 'sqft', ${`Seed ${trade} scope #${i + 1}`},
+               ${status === "engaged" || status === "completed" ? tx`now()` : null},
+               ${status === "engaged" || status === "completed" ? designer!.id : null},
+               ${status === "completed" ? tx`now()` : null}
+        WHERE NOT EXISTS (
+          SELECT 1 FROM subcontractor_project_assignments
+          WHERE firm_id=${opts.firmId} AND subcontractor_id=${subId} AND project_id=${projId} AND trade=${trade}::trade
+        )
+      `;
+    }
+
+    // Compliance docs:
+    //   1 sub with expiry within 25 days, 1 sub with already-expired status.
+    {
+      const sid1 = subList[0]!;
+      const sid2 = subList[1]!;
+      await tx`
+        INSERT INTO subcontractor_compliance_docs
+          (firm_id, subcontractor_id, doc_type, reference, issuer, issued_on, expires_on, status)
+        SELECT ${opts.firmId}, ${sid1}, 'BizFile', ${`BIZ-${opts.slug}`}, 'ACRA',
+               (CURRENT_DATE - INTERVAL '300 days')::date,
+               (CURRENT_DATE + INTERVAL '25 days')::date, 'expiring'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM subcontractor_compliance_docs
+          WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid1} AND doc_type='BizFile'
+        )
+      `;
+      await tx`
+        INSERT INTO subcontractor_compliance_docs
+          (firm_id, subcontractor_id, doc_type, reference, issuer, issued_on, expires_on, status)
+        SELECT ${opts.firmId}, ${sid2}, 'WSH Cert', ${`WSH-${opts.slug}`}, 'MOM',
+               (CURRENT_DATE - INTERVAL '500 days')::date,
+               (CURRENT_DATE - INTERVAL '20 days')::date, 'expired'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM subcontractor_compliance_docs
+          WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid2} AND doc_type='WSH Cert'
+        )
+      `;
+    }
+
+    // Availability blackout for one sub (deterministic).
+    {
+      const sid = subList[2]!;
+      await tx`
+        INSERT INTO subcontractor_availability
+          (firm_id, subcontractor_id, start_date, end_date, kind, notes)
+        SELECT ${opts.firmId}, ${sid},
+               (CURRENT_DATE + INTERVAL '40 days')::date,
+               (CURRENT_DATE + INTERVAL '50 days')::date,
+               'blackout', 'Annual leave (seed)'
+        WHERE NOT EXISTS (
+          SELECT 1 FROM subcontractor_availability
+          WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid} AND kind='blackout'
+        )
+      `;
+    }
+
+    // Seed one rating against any completed assignment so the ratings table
+    // has Firm-A and Firm-B rows (RLS Case F requirement).
+    {
+      const [completed] = await tx<{ id: string; sub: string }[]>`
+        SELECT id, subcontractor_id AS sub FROM subcontractor_project_assignments
+        WHERE firm_id=${opts.firmId} AND status='completed' LIMIT 1
+      `;
+      if (completed) {
+        await tx`
+          INSERT INTO subcontractor_ratings
+            (firm_id, subcontractor_id, assignment_id, rated_by_user_id,
+             rating, on_time, quality, communication, comments)
+          SELECT ${opts.firmId}, ${completed.sub}, ${completed.id}, ${designer!.id},
+                 4, true, 4, 4, '[3E] Seed rating — solid work'
+          WHERE NOT EXISTS (
+            SELECT 1 FROM subcontractor_ratings
+            WHERE firm_id=${opts.firmId} AND assignment_id=${completed.id}
+          )
+        `;
+      } else {
+        // Fallback: synthesize a completed assignment so we always have a
+        // rating row to satisfy RLS Case F.
+        const fallbackSub = subList[0]!;
+        const fallbackProj = projectsForAssign[0]?.id;
+        if (fallbackProj) {
+          const [aRow] = await tx<{ id: string }[]>`
+            INSERT INTO subcontractor_project_assignments
+              (firm_id, subcontractor_id, project_id, trade, status,
+               start_date, end_date, completed_at, scope_summary)
+            VALUES (${opts.firmId}, ${fallbackSub}, ${fallbackProj}, 'general'::trade,
+                    'completed'::subcontractor_engagement_status,
+                    (CURRENT_DATE - INTERVAL '30 days')::date,
+                    (CURRENT_DATE - INTERVAL '5 days')::date, now(),
+                    '[3E] Seed completed assignment for rating fallback')
+            ON CONFLICT DO NOTHING
+            RETURNING id
+          `;
+          if (aRow) {
+            await tx`
+              INSERT INTO subcontractor_ratings
+                (firm_id, subcontractor_id, assignment_id, rated_by_user_id, rating, on_time, quality, comments)
+              VALUES (${opts.firmId}, ${fallbackSub}, ${aRow.id}, ${designer!.id}, 4, true, 4, '[3E] Seed rating fallback')
+            `;
+          }
+        }
+      }
+    }
+
+    // Refresh metrics for every sub via the same SQL transaction.
+    for (const sid of subList) {
+      const [a] = await tx<{ total: number; active: number; completed: number; cancelled: number; lastAt: Date | null }[]>`
+        SELECT count(*)::int AS total,
+               count(*) FILTER (WHERE status IN ('proposed','engaged'))::int AS active,
+               count(*) FILTER (WHERE status='completed')::int AS completed,
+               count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
+               max(updated_at) AS "lastAt"
+        FROM subcontractor_project_assignments
+        WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid}
+      `;
+      const [exp] = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM subcontractor_compliance_docs
+        WHERE firm_id=${opts.firmId} AND subcontractor_id=${sid} AND status IN ('expiring','expired')
+      `;
+      const expCount = exp?.n ?? 0;
+      const complianceBps = Math.max(0, Math.min(10000, 10000 - 1000 * expCount));
+      const reliabilityBps = Math.round(0.4 * 0 + 0.3 * 0 + 0.2 * 10000 + 0.1 * complianceBps);
+      await tx`
+        INSERT INTO subcontractor_metrics
+          (firm_id, subcontractor_id, computed_at, total_assignments, active_assignments,
+           completed_assignments, cancelled_assignments, on_time_rate_bps, avg_rating_bps,
+           dispute_rate_bps, compliance_currency_bps, reliability_score_bps, last_assignment_at)
+        VALUES (${opts.firmId}, ${sid}, now(),
+                ${a!.total}, ${a!.active}, ${a!.completed}, ${a!.cancelled},
+                NULL, NULL, 0, ${complianceBps}, ${reliabilityBps}, ${a!.lastAt})
+        ON CONFLICT (firm_id, subcontractor_id) DO UPDATE
+          SET computed_at=EXCLUDED.computed_at,
+              total_assignments=EXCLUDED.total_assignments,
+              active_assignments=EXCLUDED.active_assignments,
+              completed_assignments=EXCLUDED.completed_assignments,
+              cancelled_assignments=EXCLUDED.cancelled_assignments,
+              compliance_currency_bps=EXCLUDED.compliance_currency_bps,
+              reliability_score_bps=EXCLUDED.reliability_score_bps,
+              last_assignment_at=EXCLUDED.last_assignment_at
+      `;
+    }
   });
 }
 

@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Boxes, Users, Users2, FileSignature, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
   ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags, ShieldCheck, Inbox, UserCog,
-  Sunrise,
+  Sunrise, Hammer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { hasPermission, type Permission } from "@/lib/auth/permissions";
@@ -49,6 +49,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
           { href: "/dashboard/procurement/payment-runs", name: "Payment runs", icon: CalendarClock },
         ],
       },
+      { href: "/dashboard/subcontractors", name: "Subcontractors", icon: Hammer, badgeKey: "subcontractors", requiresPermission: "SUBCONTRACTOR_VIEW" },
       { href: "/dashboard/documents", name: "Documents", icon: FileText },
     ],
   },
