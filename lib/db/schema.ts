@@ -834,6 +834,12 @@ export const NON_ID_FIRM_SCOPED_TABLES = [
   "contractor_project_access",
   "subcontractor_metrics",
   "incident_attachments",
+  // Phase 3G Part B (financial intelligence snapshots)
+  "project_financial_metrics",
+  "cashflow_forecasts",
+  "vendor_concentration",
+  "subcontractor_concentration",
+  "ar_aging_per_client",
 ] as const;
 
 export const commsMessages = pgTable(
@@ -1603,4 +1609,94 @@ export const incidentAttachments = pgTable(
     caption: text("caption"),
   },
   (t) => [index("ia_firm_idx").on(t.firmId, t.incidentId)]
+);
+
+// ─── 0021_financial_intelligence ──────────────────────────────────────
+
+export const projectFinancialMetrics = pgTable(
+  "project_financial_metrics",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+    quotedRevenueCents: bigint("quoted_revenue_cents", { mode: "number" }).notNull().default(0),
+    actualRevenueCents: bigint("actual_revenue_cents", { mode: "number" }).notNull().default(0),
+    quotedCostCents: bigint("quoted_cost_cents", { mode: "number" }).notNull().default(0),
+    actualCostCents: bigint("actual_cost_cents", { mode: "number" }).notNull().default(0),
+    quotedMarginCents: bigint("quoted_margin_cents", { mode: "number" }).notNull().default(0),
+    actualMarginCents: bigint("actual_margin_cents", { mode: "number" }).notNull().default(0),
+    marginVarianceCents: bigint("margin_variance_cents", { mode: "number" }).notNull().default(0),
+    marginVariancePctBps: integer("margin_variance_pct_bps"),
+    materialsQuotedCents: bigint("materials_quoted_cents", { mode: "number" }).notNull().default(0),
+    materialsActualCents: bigint("materials_actual_cents", { mode: "number" }).notNull().default(0),
+    laborQuotedCents: bigint("labor_quoted_cents", { mode: "number" }).notNull().default(0),
+    laborActualCents: bigint("labor_actual_cents", { mode: "number" }).notNull().default(0),
+    subcontractorCommittedCents: bigint("subcontractor_committed_cents", { mode: "number" }).notNull().default(0),
+    subcontractorInvoicedCents: bigint("subcontractor_invoiced_cents", { mode: "number" }).notNull().default(0),
+    supplierInvoicedCents: bigint("supplier_invoiced_cents", { mode: "number" }).notNull().default(0),
+    supplierPaidCents: bigint("supplier_paid_cents", { mode: "number" }).notNull().default(0),
+    arOutstandingCents: bigint("ar_outstanding_cents", { mode: "number" }).notNull().default(0),
+    arOverdueCents: bigint("ar_overdue_cents", { mode: "number" }).notNull().default(0),
+    phaseBurnData: jsonb("phase_burn_data").notNull().default(sql`'{}'::jsonb`),
+    lastInvoiceAt: timestamp("last_invoice_at", { withTimezone: true }),
+    lastPaymentAt: timestamp("last_payment_at", { withTimezone: true }),
+  },
+  (t) => [index("pfm_firm_idx").on(t.firmId)]
+);
+
+export const cashflowForecasts = pgTable(
+  "cashflow_forecasts",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    forecastDate: date("forecast_date").notNull(),
+    horizonDays: integer("horizon_days").notNull().default(90),
+    forecastData: jsonb("forecast_data").notNull().default(sql`'{}'::jsonb`),
+    assumptions: jsonb("assumptions").notNull().default(sql`'{}'::jsonb`),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("cf_firm_idx").on(t.firmId)]
+);
+
+export const vendorConcentration = pgTable(
+  "vendor_concentration",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    vendorId: uuid("vendor_id").notNull(),
+    ytdSpendCents: bigint("ytd_spend_cents", { mode: "number" }).notNull().default(0),
+    ytdSpendPctBps: integer("ytd_spend_pct_bps").notNull().default(0),
+    isConcentrationRisk: boolean("is_concentration_risk").notNull().default(false),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("vc_firm_idx").on(t.firmId, t.isConcentrationRisk)]
+);
+
+export const subcontractorConcentration = pgTable(
+  "subcontractor_concentration",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    subcontractorId: uuid("subcontractor_id").notNull(),
+    ytdSpendCents: bigint("ytd_spend_cents", { mode: "number" }).notNull().default(0),
+    ytdSpendPctBps: integer("ytd_spend_pct_bps").notNull().default(0),
+    isConcentrationRisk: boolean("is_concentration_risk").notNull().default(false),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sc_firm_idx").on(t.firmId, t.isConcentrationRisk)]
+);
+
+export const arAgingPerClient = pgTable(
+  "ar_aging_per_client",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    bucket0_30Cents: bigint("bucket_0_30_cents", { mode: "number" }).notNull().default(0),
+    bucket31_60Cents: bigint("bucket_31_60_cents", { mode: "number" }).notNull().default(0),
+    bucket61_90Cents: bigint("bucket_61_90_cents", { mode: "number" }).notNull().default(0),
+    bucket90PlusCents: bigint("bucket_90_plus_cents", { mode: "number" }).notNull().default(0),
+    totalOutstandingCents: bigint("total_outstanding_cents", { mode: "number" }).notNull().default(0),
+    weightedDaysOverdueX100: bigint("weighted_days_overdue_x100", { mode: "number" }).notNull().default(0),
+    repeatLatePayer: boolean("repeat_late_payer").notNull().default(false),
+    lastPaymentAt: timestamp("last_payment_at", { withTimezone: true }),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("arac_firm_idx").on(t.firmId)]
 );

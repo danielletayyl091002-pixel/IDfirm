@@ -1004,9 +1004,103 @@ async function main() {
     casetrustNumber: null,
   });
 
+  console.log("seeding financial-intelligence demo data...");
+  await seedFinancialIntelligenceDemo(FIRM_A);
+  await seedFinancialIntelligenceDemo(FIRM_B);
+
+  console.log("refreshing financial-intelligence snapshots...");
+  // Inline import — keep seed self-contained when run via tsx.
+  const { refreshAllFinancialMetrics } = await import("../lib/db/queries/financial-metrics");
+  await refreshAllFinancialMetrics(FIRM_A);
+  await refreshAllFinancialMetrics(FIRM_B);
+
   console.log("seed complete");
   console.log(`  FIRM_A = ${FIRM_A}`);
   console.log(`  FIRM_B = ${FIRM_B}`);
+}
+
+/**
+ * Promote the per-firm seeded quote/invoice/supplier_invoice through statuses
+ * so financial intelligence has real numbers, then add a vendor with a large
+ * supplier_invoice to force a concentration risk (>30% YTD) and a synthetic
+ * cost overrun to push margin_variance_pct_bps below -1000. Idempotent.
+ */
+async function seedFinancialIntelligenceDemo(firmId: string) {
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+
+    // 1) Accept the seeded quote (provides quoted revenue + costs).
+    await tx`
+      UPDATE quotes SET status = 'accepted', accepted_at = COALESCE(accepted_at, now()), sent_at = COALESCE(sent_at, now() - interval '5 days')
+       WHERE firm_id = ${firmId} AND status IN ('draft','sent')
+    `;
+
+    // 2) Mark seeded invoice as paid (provides actual revenue) — pick the first one.
+    await tx`
+      UPDATE invoices SET status = 'paid', due_date = COALESCE(due_date, now() - interval '20 days'),
+                          paid_at = now() - interval '5 days'
+       WHERE firm_id = ${firmId} AND id IN (SELECT id FROM invoices WHERE firm_id = ${firmId} ORDER BY created_at LIMIT 1)
+    `;
+
+    // 3) Add a second invoice that's overdue (sent, due-date in past) → AR aging.
+    const [proj] = await tx<{ id: string }[]>`SELECT id FROM projects WHERE firm_id = ${firmId} LIMIT 1`;
+    if (proj) {
+      await tx`
+        INSERT INTO invoices (firm_id, project_id, type, amount_cents, gst_cents, total_cents, status, due_date)
+        SELECT ${firmId}, ${proj.id}, 'progress', 800000, 72000, 872000, 'sent',
+               now() - interval '45 days'
+         WHERE NOT EXISTS (SELECT 1 FROM invoices WHERE firm_id = ${firmId} AND type = 'progress' AND amount_cents = 800000)
+      `;
+    }
+
+    // 4) Mark the seeded supplier_invoice as paid (actual cost).
+    await tx`
+      UPDATE supplier_invoices SET status = 'paid'
+       WHERE firm_id = ${firmId} AND status IN ('received','matching','matched','approved','discrepancy')
+         AND total_cents = 500000
+    `;
+
+    // 4b) Promote one subcontractor assignment to completed with high agreed_rate
+    //     → forces subcontractor concentration + actual cost overrun.
+    if (proj) {
+      const [sub] = await tx<{ id: string }[]>`SELECT id FROM subcontractors WHERE firm_id = ${firmId} LIMIT 1`;
+      if (sub) {
+        await tx`
+          INSERT INTO subcontractor_project_assignments
+            (firm_id, subcontractor_id, project_id, trade, status, scope_summary, agreed_rate_cents, completed_at)
+          VALUES (${firmId}, ${sub.id}, ${proj.id}, 'painting', 'completed',
+                  'Demo completed assignment for finance', 7500000, now() - interval '5 days')
+          ON CONFLICT DO NOTHING
+        `;
+      }
+    }
+
+    // 5) Add a "BigVendor" with one large supplier_invoice (>50% of YTD spend) → concentration.
+    const [bigVendor] = await tx<{ id: string }[]>`
+      INSERT INTO vendors (firm_id, name, uen, gst_registered, payment_terms_days)
+      VALUES (${firmId}, 'BigVendor Concentration Pte Ltd', ${"VBV-" + firmId.slice(0, 4)}, true, 30)
+      ON CONFLICT DO NOTHING
+      RETURNING id
+    `;
+    let vendorId = bigVendor?.id;
+    if (!vendorId) {
+      const r = await tx<{ id: string }[]>`SELECT id FROM vendors WHERE firm_id = ${firmId} AND name = 'BigVendor Concentration Pte Ltd'`;
+      vendorId = r[0]?.id;
+    }
+    if (vendorId && proj) {
+      const [poBig] = await tx<{ id: string }[]>`
+        INSERT INTO purchase_orders (firm_id, project_id, vendor_id, status, total_cents, gst_cents, currency)
+        VALUES (${firmId}, ${proj.id}, ${vendorId}, 'fulfilled', 5000000, 450000, 'SGD')
+        RETURNING id
+      `;
+      await tx`
+        INSERT INTO supplier_invoices (firm_id, vendor_id, po_id, status, invoice_number, invoice_date, due_date, total_cents, gst_cents, currency)
+        VALUES (${firmId}, ${vendorId}, ${poBig!.id}, 'paid',
+                ${"INV-BIG-" + firmId.slice(0, 4)}, CURRENT_DATE - 7, CURRENT_DATE + 14, 5000000, 450000, 'SGD')
+        ON CONFLICT DO NOTHING
+      `;
+    }
+  });
 }
 
 import { pathToFileURL } from "node:url";

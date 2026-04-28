@@ -101,6 +101,14 @@ export const PERMISSIONS = {
   // ── MOM work permits on workers (slice 3D.2-A) ─────────────────────
   WORK_PERMIT_VIEW:    ["owner", "senior_designer", "admin", "site_supervisor"],
   WORK_PERMIT_EDIT:    ["owner", "senior_designer", "admin"],
+
+  // ── Financial intelligence (slice 3G Part B) ───────────────────────
+  FINANCIALS_FULL_ACCESS:          ["owner"],
+  FINANCIALS_OWN_PROJECTS:         ["owner", "senior_designer", "designer", "admin"],
+  FINANCIALS_AR_AGING:             ["owner", "senior_designer", "admin"],
+  FINANCIALS_DESIGNER_PERFORMANCE: ["owner"],
+  FINANCIALS_CASHFLOW:             ["owner", "senior_designer", "admin"],
+  FINANCIALS_CONCENTRATION:        ["owner", "senior_designer", "admin"],
 } as const satisfies Record<string, readonly RoleOrMarker[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

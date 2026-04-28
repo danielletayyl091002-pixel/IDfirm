@@ -52,6 +52,9 @@ export async function transitionPhaseAction(projectId: string, toPhase: string, 
     // Refresh project metrics out-of-band — this is the canonical
     // trigger-on-phase-change hookup demonstrated in this slice.
     refreshProjectMetrics(s.firmId, projectId).catch(() => {});
+    // Slice 3G Part B: refresh financial intelligence snapshot too.
+    import("@/lib/db/queries/financial-metrics").then((m) =>
+      m.refreshProjectFinancialMetrics(s.firmId, projectId)).catch(() => {});
   }
   revalidatePath(`/dashboard/projects/${projectId}`);
   revalidatePath("/dashboard/projects");

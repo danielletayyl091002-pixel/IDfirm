@@ -53,6 +53,9 @@ export const FIRM_SCOPED_TABLES = [
 
 export const NON_ID_FIRM_SCOPED_TABLES = [
   "number_sequences", "subcontractor_metrics", "incident_attachments",
+  // ── Slice 3G Part B: Financial intelligence snapshots (composite PK) ─
+  "project_financial_metrics", "cashflow_forecasts",
+  "vendor_concentration", "subcontractor_concentration", "ar_aging_per_client",
 ] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */

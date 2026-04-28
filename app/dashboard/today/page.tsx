@@ -18,6 +18,7 @@ import { SubcontractorAttentionSection, type SubcontractorAttentionData } from "
 import { DisputesAttentionSection, type DisputesAttentionData } from "./_sections/disputes-attention";
 import { WorkPermitsAttentionSection, type WorkPermitsAttentionData } from "./_sections/work-permits-attention";
 import { SafetyAttentionSection, type SafetyAttentionData } from "./_sections/safety-attention";
+import { FinancialAlertsSection, loadFinancialAlerts } from "./_sections/financial-alerts";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
 import { getExpiring } from "@/lib/db/queries/subcontractor-compliance";
@@ -74,6 +75,9 @@ export default async function TodayPage() {
         listExpiredPermits(s.firmId),
       ]).then(([expiring, expired]) => ({ expiring, expired }))
     : { expiring: [], expired: [] };
+
+  const canViewFinancials = hasPermission(s, "FINANCIALS_OWN_PROJECTS");
+  const financialAlerts = canViewFinancials ? await loadFinancialAlerts(s.firmId, s.role) : null;
 
   const canViewSafety = hasPermission(s, "INCIDENT_REPORT")
     && (s.role === "owner" || s.role === "senior_designer" || s.role === "admin" || s.role === "site_supervisor");
@@ -168,6 +172,7 @@ export default async function TodayPage() {
       {canViewDisputes && <DisputesAttentionSection data={disputesData} />}
       {canViewWorkPermits && <WorkPermitsAttentionSection data={workPermitsData} />}
       {canViewSafety && <SafetyAttentionSection data={safetyData} />}
+      {financialAlerts && <FinancialAlertsSection data={financialAlerts} />}
       <MyWorkSection view={view} />
       {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
         <FirmSignalsSection metrics={view.firmMetrics} />

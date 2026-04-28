@@ -58,6 +58,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: "Insights",
     items: [
       { href: "/dashboard/reports", name: "Reports", icon: BarChart3 },
+      { href: "/dashboard/financials", name: "Financials", icon: BarChart3, badgeKey: "financials", requiresPermission: "FINANCIALS_OWN_PROJECTS" },
       { href: "/dashboard/comms", name: "Comms", icon: MessageSquare },
       { href: "/dashboard/safety/incidents", name: "Safety", icon: Siren, badgeKey: "safety", requiresPermission: "INCIDENT_REPORT" },
     ],

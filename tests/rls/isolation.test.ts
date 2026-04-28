@@ -490,6 +490,45 @@ describe("RLS isolation — slice 3D.2-A CaseTrust + MOM + safety tables", () =>
     });
   }
 
+  // ─── Slice 3G Part B: financial intelligence snapshots ────────────────
+  // 5 composite-PK tables — keyed by firm_id + (project_id|vendor_id|sub_id|client_id|nothing).
+  // Pattern: pick a key Firm A wrote, attempt SELECT under FIRM_B GUC, expect 0 rows.
+  for (const [table, keyCol] of [
+    ["project_financial_metrics", "project_id"],
+    ["vendor_concentration", "vendor_id"],
+    ["subcontractor_concentration", "subcontractor_id"],
+    ["ar_aging_per_client", "client_id"],
+  ] as const) {
+    it(`${table}: Firm B cannot SELECT Firm A composite-PK rows`, async () => {
+      const aRows = await asFirm(FIRM_A, async (tx) =>
+        tx.unsafe(`SELECT ${keyCol} FROM ${table} LIMIT 5`),
+      ) as unknown as Array<Record<string, string>>;
+      expect(aRows.length, `${table}: seed must populate >= 1 Firm A row`).toBeGreaterThanOrEqual(1);
+      const seen = await asFirm(FIRM_B, async (tx) => {
+        const idList = aRows.map((r) => `'${r[keyCol]}'`).join(",");
+        const rows = await tx.unsafe(
+          `SELECT count(*)::int AS n FROM ${table} WHERE ${keyCol} IN (${idList})`,
+        );
+        return (rows[0] as unknown as { n: number }).n;
+      });
+      expect(seen, `${table}: Firm B leaked Firm A row`).toBe(0);
+    });
+  }
+
+  it("cashflow_forecasts: Firm B cannot SELECT Firm A's row by firm_id", async () => {
+    // cashflow_forecasts PK is firm_id alone.
+    const aFirmExists = await asFirm(FIRM_A, async (tx) => {
+      const r = await tx.unsafe(`SELECT firm_id FROM cashflow_forecasts LIMIT 1`);
+      return (r as unknown as { firm_id: string }[]).length;
+    });
+    expect(aFirmExists, "seed must populate Firm A cashflow_forecast").toBeGreaterThanOrEqual(1);
+    const seen = await asFirm(FIRM_B, async (tx) => {
+      const r = await tx.unsafe(`SELECT count(*)::int AS n FROM cashflow_forecasts WHERE firm_id = '${FIRM_A}'`);
+      return (r[0] as unknown as { n: number }).n;
+    });
+    expect(seen).toBe(0);
+  });
+
   it("incident_attachments: Firm B cannot SELECT Firm A composite-PK rows", async () => {
     const aRows = await asFirm(FIRM_A, async (tx) =>
       tx.unsafe(`SELECT incident_id, document_id FROM incident_attachments LIMIT 5`),

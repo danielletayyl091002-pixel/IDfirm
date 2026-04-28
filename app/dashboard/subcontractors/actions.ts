@@ -142,6 +142,11 @@ export async function completeAssignmentAction(assignmentId: string, subId: stri
   return withPermission("SUBCONTRACTOR_ASSIGN", {}, async (s) => {
     const r = await completeAssignment(s.firmId, assignmentId, s.id);
     bumpSub(subId);
+    // Slice 3G Part B: fire-and-forget refresh of project metrics + sub concentration.
+    import("@/lib/db/queries/financial-metrics").then((m) => Promise.all([
+      m.refreshProjectFinancialMetrics(s.firmId, projectId),
+      m.refreshSubcontractorConcentration(s.firmId),
+    ])).catch(() => {});
     revalidatePath(`/dashboard/projects/${projectId}`);
     return r;
   });
