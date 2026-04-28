@@ -16,7 +16,7 @@ import { ContentCard, ContentCardBody, ContentCardHeader } from "@/components/la
 import { StatCard } from "@/components/layout/stat-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Hammer, ShieldCheck, Star, Wrench, Calendar } from "lucide-react";
-import { StatusPill, ReliabilityPill } from "../page";
+import { StatusPill, ReliabilityPill } from "../_parts/pills";
 import { OverviewTab } from "./_tabs/overview";
 import { WorkersTab } from "./_tabs/workers";
 import { RateCardsTab } from "./_tabs/rate-cards";

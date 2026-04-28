@@ -291,6 +291,58 @@ function check7_rlsTest() {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Check 10: app/**/page.tsx files only export Next.js page conventions.
+// Non-page named exports (StatusPill, RoleBadge, etc.) silently break the
+// typedRoutes registry and produce confusing "not an existing route" errors
+// at build time. Move co-located helpers to a `_parts/` sibling file.
+//
+// Allowed named exports on a page.tsx: dynamic, dynamicParams, revalidate,
+// fetchCache, runtime, preferredRegion, generateStaticParams, generateMetadata,
+// metadata, viewport, generateViewport, experimental_ppr, config.
+// -----------------------------------------------------------------------------
+const ALLOWED_PAGE_EXPORTS = new Set([
+  "dynamic", "dynamicParams", "revalidate", "fetchCache", "runtime",
+  "preferredRegion", "generateStaticParams", "generateMetadata", "metadata",
+  "viewport", "generateViewport", "experimental_ppr", "config",
+]);
+
+function check10_pageExports() {
+  function walk(dir: string, out: string[] = []): string[] {
+    for (const e of readdirSync(join(ROOT, dir))) {
+      const full = join(dir, e);
+      const st = statSync(join(ROOT, full));
+      if (st.isDirectory()) walk(full, out);
+      else if (e === "page.tsx") out.push(full);
+    }
+    return out;
+  }
+  const offenders: string[] = [];
+  for (const f of walk("app")) {
+    const src = read(f);
+    // Match `export <const|function|class|let|var|async function> NAME` (not `default`).
+    // `export type X` and `export interface X` are erased at runtime — allowed.
+    const re = /^export\s+(?:async\s+)?(?:const|function|class|let|var)\s+([A-Za-z_$][\w$]*)/gm;
+    for (const m of src.matchAll(re)) {
+      const name = m[1]!;
+      if (name === "default") continue;
+      if (ALLOWED_PAGE_EXPORTS.has(name)) continue;
+      offenders.push(`${f} → ${name}`);
+    }
+  }
+  if (offenders.length === 0) {
+    results.push({ id: 10, name: "page.tsx files only export Next.js page conventions", status: "pass" });
+  } else {
+    results.push({
+      id: 10, name: "page.tsx files only export Next.js page conventions",
+      status: "fail",
+      detail:
+        "Non-page named exports break typedRoutes route registration. Move helpers to a `_parts/` sibling file.\n  " +
+        offenders.join("\n  "),
+    });
+  }
+}
+
 /**
  * Standing deferrals — surfaced on every audit run so no-one forgets.
  * These are NOT gate failures; they're known gaps with explicit later-phase plans.
@@ -342,6 +394,7 @@ function report() {
   check5_rawSql();
   check6_seed();
   check7_rlsTest();
+  check10_pageExports();
   report();
 })().catch((e) => {
   console.error(e);
