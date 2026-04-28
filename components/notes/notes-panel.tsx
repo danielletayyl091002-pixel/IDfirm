@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
-import type { NoteRow } from "@/lib/db/queries/notes";
-import { NOTE_EDIT_WINDOW_MS } from "@/lib/db/queries/notes";
+import type { NoteRow } from "@/lib/notes/shared";
+import { NOTE_EDIT_WINDOW_MS } from "@/lib/notes/shared";
 import {
   createNoteAction, updateNoteAction, togglePinAction, softDeleteNoteAction,
 } from "@/app/dashboard/_polymorphic/notes-actions";

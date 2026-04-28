@@ -2,32 +2,16 @@ import { and, desc, eq, isNull, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
 import { notes, users, type PolyEntityType } from "@/lib/db/schema";
 import { requireEntity } from "@/lib/db/polymorphic";
-
-export type NoteRow = {
-  id: string;
-  entityType: string;
-  entityId: string;
-  authorUserId: string | null;
-  authorName: string | null;
-  body: string;
-  pinned: boolean;
-  visibility: "internal" | "shared_with_client";
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-  edited: boolean; // true if updated_at > created_at + 1s fudge
-};
+// Pure constants/types live in lib/notes/shared so client components can
+// import them without dragging in the DB client (postgres → 'net').
+import { NOTE_EDIT_WINDOW_MS, type NoteRow } from "@/lib/notes/shared";
+export { NOTE_EDIT_WINDOW_MS, type NoteRow };
 
 export type NotesListOpts = {
   pinnedOnly?: boolean;
   includeDeleted?: boolean;
   limit?: number;
 };
-
-/** 15-minute edit window for author-originated edits. Past this, edits
- *  are preserved but the client UI shows "edited" and the author will
- *  not be shown the edit button. */
-export const NOTE_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 export async function listForEntity(
   firmId: string,

@@ -6,7 +6,7 @@ import { getPermit, listPermitEvents } from "@/lib/db/queries/permits";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard, ContentCardBody, ContentCardHeader } from "@/components/layout/content-card";
 import { PERMIT_STATUS_LABELS, PERMIT_TYPE_LABELS } from "@/lib/permits/transitions";
-import { StatusPill } from "../page";
+import { StatusPill } from "../_parts/pills";
 import { PermitActions } from "./actions-panel";
 import { renderMarkdownTemplate } from "@/lib/permits/form-prefill";
 
