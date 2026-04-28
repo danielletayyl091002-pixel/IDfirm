@@ -1,13 +1,14 @@
 import { ContentCard, ContentCardBody, ContentCardHeader } from "@/components/layout/content-card";
 import { centsToSgd } from "@/lib/utils";
 import type { cashflowForecasts } from "@/lib/db/schema";
+import { CashflowChart, type DailyBucket } from "./cashflow-chart";
 
 type Snapshot = typeof cashflowForecasts.$inferSelect | null;
 
 type Forecast = {
   net30Cents?: number; net60Cents?: number; net90Cents?: number;
   totalInflowCents?: number; totalOutflowCents?: number;
-  buckets?: Array<{ date: string; inflowCents: number; outflowCents: number; cumulativeCents: number }>;
+  buckets?: DailyBucket[];
 };
 
 export function CashflowTab({ snapshot }: { snapshot: Snapshot }) {
@@ -46,6 +47,7 @@ export function CashflowTab({ snapshot }: { snapshot: Snapshot }) {
           )}
         </ContentCardBody>
       </ContentCard>
+      <CashflowChart buckets={f.buckets ?? []} />
     </div>
   );
 }
