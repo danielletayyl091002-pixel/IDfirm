@@ -63,17 +63,43 @@ async function ensureAcceptedQuote(firmId: string): Promise<{ quoteId: string; p
 }
 
 async function cleanup(firmId: string, projectId: string) {
+  // Scope cleanup to THIS test's fixtures only — never wipe firm-wide
+  // procurement state (that destroys seeded vendors/POs and any other
+  // verify scripts depending on them).
   await withFirm(firmId, async (tx) => {
-    // Clean from the leaves up.
-    await tx.delete(paymentRunItems);
-    await tx.delete(paymentRuns);
-    await tx.delete(supplierInvoiceLineItems);
-    await tx.delete(supplierInvoices);
-    await tx.delete(grnLineItems);
-    await tx.delete(goodsReceivedNotes);
-    await tx.delete(poLineItems);
-    await tx.delete(purchaseOrders);
-    await tx.delete(vendors);
+    // Find POs for the test project and tear down their downstream chain.
+    const projectPos = await tx.select({ id: purchaseOrders.id })
+      .from(purchaseOrders).where(eq(purchaseOrders.projectId, projectId));
+    const poIds = projectPos.map((p) => p.id);
+    if (poIds.length > 0) {
+      // supplier_invoices linked to these POs (and their downstream)
+      const sis = await tx.select({ id: supplierInvoices.id })
+        .from(supplierInvoices).where(inArray(supplierInvoices.poId, poIds));
+      const siIds = sis.map((s) => s.id);
+      if (siIds.length > 0) {
+        // payment_run_items pointing at these supplier_invoices, then runs they belong to
+        const pri = await tx.select({ paymentRunId: paymentRunItems.paymentRunId })
+          .from(paymentRunItems).where(inArray(paymentRunItems.supplierInvoiceId, siIds));
+        const runIds = Array.from(new Set(pri.map((x) => x.paymentRunId)));
+        if (runIds.length > 0) {
+          await tx.delete(paymentRunItems).where(inArray(paymentRunItems.paymentRunId, runIds));
+          await tx.delete(paymentRuns).where(inArray(paymentRuns.id, runIds));
+        }
+        await tx.delete(supplierInvoiceLineItems).where(inArray(supplierInvoiceLineItems.supplierInvoiceId, siIds));
+        await tx.delete(supplierInvoices).where(inArray(supplierInvoices.id, siIds));
+      }
+      const grns = await tx.select({ id: goodsReceivedNotes.id })
+        .from(goodsReceivedNotes).where(inArray(goodsReceivedNotes.poId, poIds));
+      const grnIds = grns.map((g) => g.id);
+      if (grnIds.length > 0) {
+        await tx.delete(grnLineItems).where(inArray(grnLineItems.grnId, grnIds));
+        await tx.delete(goodsReceivedNotes).where(inArray(goodsReceivedNotes.id, grnIds));
+      }
+      await tx.delete(poLineItems).where(inArray(poLineItems.poId, poIds));
+      await tx.delete(purchaseOrders).where(inArray(purchaseOrders.id, poIds));
+    }
+    // Test-specific vendor (created at the start of [A2]); scoped by name.
+    await tx.delete(vendors).where(eq(vendors.name, "ACME Building Supplies"));
     const [q] = await tx.select().from(quotes).where(eq(quotes.projectId, projectId));
     if (q) await tx.delete(quotes).where(eq(quotes.id, q.id));
     await tx.delete(projects).where(eq(projects.id, projectId));
@@ -102,9 +128,13 @@ async function main() {
   // [A2] Prepare seed: accepted quote + vendor
   // ============================================================
   console.log("\n[A2] Prepare accepted quote + vendor");
-  // Clear any existing data for a clean run.
-  const existing = await withFirm(FIRM_A, (tx) => tx.select({ id: projects.id }).from(projects));
-  for (const p of existing) await cleanup(FIRM_A, p.id);
+  // Clean up only this script's own residue from a prior aborted run —
+  // do NOT wipe all Firm A projects (that CASCADE-deletes seeded tasks /
+  // milestones / daily-logs and breaks every downstream verify script that
+  // assumes a fully-seeded Firm A).
+  const stale = await withFirm(FIRM_A, (tx) =>
+    tx.select({ id: projects.id }).from(projects).where(eq(projects.name, "Proc Verify Project")));
+  for (const p of stale) await cleanup(FIRM_A, p.id);
   const { quoteId, projectId } = await ensureAcceptedQuote(FIRM_A);
   const vendor = await createVendor(FIRM_A, {
     name: "ACME Building Supplies", uen: "ACME-UEN",
