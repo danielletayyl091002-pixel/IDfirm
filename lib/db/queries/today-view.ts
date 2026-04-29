@@ -11,6 +11,7 @@ import {
   listOverdueMilestones, listMilestonesNeedingSignoff, listUpcomingMilestones,
   listUnrespondedComms, listTodaysSiteVisits, listProjectsNeedingDailyLog,
   listMyActiveProjectsWithMetrics, getActiveQuotesSummary, listRecentActivity,
+  listRecentUploads,
 } from "./today-view-queries";
 
 /**
@@ -74,6 +75,10 @@ export type TodayView = {
     type: string; entityType: string | null; entityName: string | null;
     actorName: string | null; occurredAt: string;
   }>;
+  recentUploads: {
+    count: number;
+    items: Array<{ id: string; displayName: string; thumbnailUrl: string | null }>;
+  };
   personalMetrics?: PersonalMetricsSection;
   firmMetrics?: FirmMetricsSection;
 };
@@ -120,6 +125,7 @@ export async function getTodayViewForUser(
       unrespondedRaw, todaysSiteVisitsRaw, dailyLogNeedRaw,
       activeProjectsMetricsRaw, activeQuotesRaw,
       recentActivityRaw,
+      recentUploadsRaw,
       personalMetrics, firmMetrics,
     ] = await Promise.all([
       listPendingApprovalsForRole(tx, role),
@@ -136,6 +142,7 @@ export async function getTodayViewForUser(
       listMyActiveProjectsWithMetrics(tx, visibleIds),
       getActiveQuotesSummary(tx, userId, role, today),
       listRecentActivity(tx, role, visibleIds),
+      listRecentUploads(tx, role, visibleIds),
       role === "admin"
         ? Promise.resolve(null)
         : role === "contractor_external" || role === "site_supervisor" || role === "draftsperson"
@@ -210,6 +217,7 @@ export async function getTodayViewForUser(
         title: m.title, targetDate: m.targetDate!,
       })),
       recentActivity: recentActivityRaw,
+      recentUploads: recentUploadsRaw,
       personalMetrics: personalMetricsOut,
       firmMetrics: firmMetrics ?? undefined,
     };

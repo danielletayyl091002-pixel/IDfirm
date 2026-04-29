@@ -24,7 +24,8 @@
     "verify:financial-intelligence": "tsx scripts/verify-financial-intelligence.ts",
     "verify:file-ux:folders-versions": "tsx scripts/verify-file-ux-folders-versions.ts",
     "verify:file-ux:uploads": "tsx scripts/verify-file-ux-uploads.ts",
-    "verify:file-ux": "pnpm verify:file-ux:folders-versions && pnpm verify:file-ux:uploads"
+    "verify:file-ux": "pnpm verify:file-ux:folders-versions && pnpm verify:file-ux:uploads",
+    "verify:file-ux-ui": "tsx scripts/verify-file-ux-ui.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

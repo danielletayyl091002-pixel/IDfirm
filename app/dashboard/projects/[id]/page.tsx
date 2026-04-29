@@ -21,14 +21,15 @@ import { NotesTab } from "./tabs/notes";
 import { TasksTab } from "./tabs/tasks";
 import { ActivityTab } from "./tabs/activity";
 import { JobCostingTab } from "./tabs/job-costing";
+import { DocumentsTab } from "./tabs/documents";
 
 const ALL_TABS: ProjectTabKey[] = [
   "overview","milestones","permits","subcontractors","disputes",
-  "linked","job-costing","daily-logs","notes","tasks","activity",
+  "linked","documents","job-costing","daily-logs","notes","tasks","activity",
 ];
 const TAB_LABELS: Record<ProjectTabKey, string> = {
   overview: "Overview", milestones: "Milestones", permits: "Permits", subcontractors: "Subcontractors",
-  disputes: "Disputes", linked: "Linked", "job-costing": "Job costing",
+  disputes: "Disputes", linked: "Linked", documents: "Documents", "job-costing": "Job costing",
   "daily-logs": "Daily logs", notes: "Notes", tasks: "Tasks", activity: "Activity",
 };
 
@@ -36,12 +37,12 @@ export default async function ProjectDetailPage({
   params, searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; folder_id?: string }>;
 }) {
   const s = await getDevSession();
   if (!s) redirect("/login");
   const { id } = await params;
-  const { tab: tabParam } = await searchParams;
+  const { tab: tabParam, folder_id: folderIdParam } = await searchParams;
   const data = await getProjectWithRelations(s.firmId, id);
   if (!data) notFound();
 
@@ -59,8 +60,9 @@ export default async function ProjectDetailPage({
   const canViewDisputes = can("DISPUTE_VIEW");
   const canViewJobCosting = can("FINANCIALS_FULL_ACCESS")
     || can("FINANCIALS_OWN_PROJECTS", { ownerId: project.ownerUserId ?? undefined });
+  const canManageFolders = can("DOCUMENT_FOLDER_MANAGE");
   const tabPerms: Record<ProjectTabKey, boolean> = {
-    overview: true, milestones: true, linked: true, "daily-logs": true,
+    overview: true, milestones: true, linked: true, documents: true, "daily-logs": true,
     notes: true, tasks: true, activity: true,
     permits: canViewPermits, subcontractors: canViewSubs, disputes: canViewDisputes,
     "job-costing": canViewJobCosting,
@@ -98,6 +100,7 @@ export default async function ProjectDetailPage({
       {activeTab === "subcontractors" && canViewSubs && <SubcontractorsTab firmId={s.firmId} projectId={id} projectStart={project.startDate ?? null} projectEnd={project.targetCompletionDate ?? null} canAssign={can("SUBCONTRACTOR_ASSIGN", { ownerId: project.ownerUserId ?? undefined })} canApprove={can("SUBCONTRACTOR_APPROVE_ASSIGNMENT")} />}
       {activeTab === "disputes" && canViewDisputes && <DisputesTab firmId={s.firmId} projectId={id} clientId={project.clientId} canRaise={can("DISPUTE_RAISE")} />}
       {activeTab === "linked" && <LinkedTab quotes={quotes} contracts={contracts} invoices={invoices} />}
+      {activeTab === "documents" && <DocumentsTab firmId={s.firmId} projectId={id} canManageFolders={canManageFolders} folderId={folderIdParam ?? null} />}
       {activeTab === "job-costing" && canViewJobCosting && <JobCostingTab firmId={s.firmId} projectId={id} />}
       {activeTab === "daily-logs" && <DailyLogsTab firmId={s.firmId} projectId={id} />}
       {activeTab === "notes" && <NotesTab firmId={s.firmId} projectId={id} currentUserId={s.userId} />}

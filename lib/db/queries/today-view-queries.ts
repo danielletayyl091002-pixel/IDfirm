@@ -3,6 +3,7 @@ import { withFirm } from "@/lib/db/client";
 import {
   approvals, tasks, projects, projectMilestones, commsMessages, projectDailyLogs,
   events, projectMetrics, quotes, users, clients, contractorProjectAccess,
+  documents,
   type UserRole,
 } from "@/lib/db/schema";
 
@@ -284,3 +285,38 @@ export async function getActiveQuotesSummary(tx: Tx, userId: string, role: UserR
 
 // listRecentActivity lives in today-view-sections.ts (line-cap split)
 export { listRecentActivity } from "./today-view-sections";
+
+/**
+ * Slice 3F-B — Today view "Recent uploads" section. Last-24h documents
+ * scoped to the viewer's accessible projects. Privileged roles see firm-wide.
+ */
+export async function listRecentUploads(
+  tx: Tx, role: UserRole, visibleIds: string[],
+): Promise<{ count: number; items: { id: string; displayName: string; thumbnailUrl: string | null }[] }> {
+  const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const privileged = isPrivilegedRole(role);
+  const scopeFilter = privileged
+    ? undefined
+    : visibleIds.length === 0
+      ? dsql`false`
+      : inArray(documents.associatedProjectId, visibleIds);
+  const rows = await tx.select({
+    id: documents.id,
+    displayName: documents.displayName,
+    originalFilename: documents.originalFilename,
+    thumbnailUrl: documents.thumbnailUrl,
+    receivedAt: documents.receivedAt,
+  }).from(documents).where(and(
+    isNull(documents.deletedAt),
+    gte(documents.receivedAt, dsql`${cutoffIso}::timestamptz`),
+    scopeFilter,
+  )).orderBy(desc(documents.receivedAt)).limit(20);
+  return {
+    count: rows.length,
+    items: rows.slice(0, 3).map((r) => ({
+      id: r.id,
+      displayName: r.displayName ?? r.originalFilename ?? "Untitled",
+      thumbnailUrl: r.thumbnailUrl,
+    })),
+  };
+}

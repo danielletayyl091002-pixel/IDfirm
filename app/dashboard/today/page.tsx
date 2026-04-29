@@ -10,6 +10,7 @@ import { TasksSection } from "./_sections/tasks-section";
 import { MilestonesSection } from "./_sections/milestones-section";
 import { CommsSection } from "./_sections/comms-section";
 import { ScheduleSection } from "./_sections/schedule-section";
+import { RecentUploadsSection } from "./_sections/recent-uploads";
 import { MyWorkSection } from "./_sections/my-work-section";
 import { FirmSignalsSection } from "./_sections/firm-signals-section";
 import { ActivitySection } from "./_sections/activity-section";
@@ -167,6 +168,7 @@ export default async function TodayPage() {
       />
       <CommsSection rows={view.unrespondedClientMessages} />
       <ScheduleSection visits={view.todaysSiteVisits} needLogs={view.projectsNeedingDailyLog} />
+      <RecentUploadsSection data={view.recentUploads} />
       <PermitsSection rows={permitsNeedingAttention} />
       {canViewSubs && <SubcontractorAttentionSection data={subData} />}
       {canViewDisputes && <DisputesAttentionSection data={disputesData} />}

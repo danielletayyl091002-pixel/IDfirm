@@ -20,6 +20,7 @@ export type ProjectTabKey =
   | "subcontractors"
   | "disputes"
   | "linked"
+  | "documents"
   | "job-costing"
   | "daily-logs"
   | "notes"
