@@ -21,7 +21,10 @@
     "verify:subcontractors": "pnpm verify:subcontractors:core && pnpm verify:subcontractors:assignments && pnpm verify:subcontractors:compliance",
     "verify:disputes": "tsx scripts/verify-disputes.ts",
     "verify:mom-safety": "tsx scripts/verify-mom-safety.ts",
-    "verify:financial-intelligence": "tsx scripts/verify-financial-intelligence.ts"
+    "verify:financial-intelligence": "tsx scripts/verify-financial-intelligence.ts",
+    "verify:file-ux:folders-versions": "tsx scripts/verify-file-ux-folders-versions.ts",
+    "verify:file-ux:uploads": "tsx scripts/verify-file-ux-uploads.ts",
+    "verify:file-ux": "pnpm verify:file-ux:folders-versions && pnpm verify:file-ux:uploads"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",
@@ -57,6 +60,7 @@
     "react-hook-form": "^7.72.1",
     "recharts": "^3.8.1",
     "server-only": "^0.0.1",
+    "sharp": "^0.34.5",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tailwindcss-animate": "^1.0.7",

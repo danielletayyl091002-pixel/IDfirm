@@ -100,6 +100,10 @@ export const firms = pgTable("firms", {
   invoiceNumberPrefix: text("invoice_number_prefix").notNull().default("FIRM"),
   defaultDepositPctBps: integer("default_deposit_pct_bps").notNull().default(2000),
   agentModes: jsonb("agent_modes").notNull().default({}),
+  // Slice 3F-A — file UX foundation
+  maxFileSizeMb: integer("max_file_size_mb").notNull().default(25),
+  allowedFileTypes: text("allowed_file_types").array().notNull()
+    .default(sql`ARRAY['pdf','jpg','jpeg','png','webp','gif','docx','xlsx','csv','txt','dwg','dxf']::text[]`),
   ...timestamps,
 });
 
@@ -641,9 +645,55 @@ export const documents = pgTable(
     associatedSupplierInvoiceId: uuid("associated_supplier_invoice_id"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedByUserId: uuid("deleted_by_user_id"),
+    // Slice 3F-A — file UX foundation
+    folderId: uuid("folder_id"),
+    currentVersionId: uuid("current_version_id"),
+    originalFileSizeBytes: bigint("original_file_size_bytes", { mode: "number" }),
+    originalMimeType: text("original_mime_type"),
+    thumbnailUrl: text("thumbnail_url"),
+    uploadSessionId: uuid("upload_session_id"),
+    displayName: text("display_name"),
     ...timestamps,
   },
   (t) => [index("documents_firm_id_idx").on(t.firmId)]
+);
+
+// ─── 0022_file_ux ─────────────────────────────────────────────────────
+
+export const documentFolders = pgTable(
+  "document_folders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id"),
+    parentFolderId: uuid("parent_folder_id"),
+    name: text("name").notNull(),
+    description: text("description"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    systemDefault: boolean("system_default").notNull().default(false),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [index("document_folders_tree_idx").on(t.firmId, t.projectId, t.parentFolderId, t.sortOrder)]
+);
+
+export const documentVersions = pgTable(
+  "document_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull(),
+    versionNumber: integer("version_number").notNull(),
+    fileUrl: text("file_url").notNull(),
+    thumbnailUrl: text("thumbnail_url"),
+    mimeType: text("mime_type"),
+    fileSizeBytes: bigint("file_size_bytes", { mode: "number" }),
+    uploadedByUserId: uuid("uploaded_by_user_id"),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+    replacementReason: text("replacement_reason"),
+    isCurrent: boolean("is_current").notNull().default(true),
+  },
+  (t) => [index("document_versions_doc_idx").on(t.firmId, t.documentId)]
 );
 
 export const events = pgTable(
@@ -825,6 +875,9 @@ export const FIRM_SCOPED_TABLES = [
   "deposit_protections",
   "deposit_release_milestones",
   "workplace_incidents",
+  // Phase 3F-A (file UX foundation)
+  "document_folders",
+  "document_versions",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */

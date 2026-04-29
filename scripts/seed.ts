@@ -1004,6 +1004,10 @@ async function main() {
     casetrustNumber: null,
   });
 
+  console.log("seeding file-ux demo data (3F-A)...");
+  await seedFileUxDemo(FIRM_A);
+  await seedFileUxDemo(FIRM_B);
+
   console.log("seeding financial-intelligence demo data...");
   await seedFinancialIntelligenceDemo(FIRM_A);
   await seedFinancialIntelligenceDemo(FIRM_B);
@@ -1099,6 +1103,168 @@ async function seedFinancialIntelligenceDemo(firmId: string) {
                 ${"INV-BIG-" + firmId.slice(0, 4)}, CURRENT_DATE - 7, CURRENT_DATE + 14, 5000000, 450000, 'SGD')
         ON CONFLICT DO NOTHING
       `;
+    }
+  });
+}
+
+/**
+ * Slice 3F-A — file UX demo data. Idempotent, uses placeholder file_url
+ * paths (verify scripts assert row presence, not real bytes).
+ *
+ * Per project:
+ *   - 3 sample documents distributed across default folders.
+ *   - One document with 2 versions for version history.
+ *   - One upload_session_id grouping a 3-file batch.
+ */
+async function seedFileUxDemo(firmId: string) {
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+    const projects = await tx<{ id: string }[]>`
+      SELECT id FROM projects WHERE firm_id = ${firmId} ORDER BY created_at LIMIT 5
+    `;
+    if (projects.length === 0) return;
+
+    // Ensure system default folders exist for every project (mirrors the
+    // migration backfill so seed-after-cascade-delete is correct).
+    const DEFAULTS: ReadonlyArray<readonly [string, number]> = [
+      ["Brief", 1], ["Design", 2], ["Permits", 3], ["Quotes", 4],
+      ["Progress Photos", 5], ["Handover", 6], ["Other", 7],
+    ];
+    for (const p of projects) {
+      for (const [name, sortOrder] of DEFAULTS) {
+        await tx`
+          INSERT INTO document_folders (firm_id, project_id, parent_folder_id, name, system_default, sort_order)
+          SELECT ${firmId}, ${p.id}, NULL, ${name}, true, ${sortOrder}
+           WHERE NOT EXISTS (
+             SELECT 1 FROM document_folders f
+              WHERE f.firm_id = ${firmId} AND f.project_id = ${p.id}
+                AND f.parent_folder_id IS NULL AND lower(f.name) = lower(${name})
+           )
+        `;
+      }
+    }
+
+    for (const p of projects) {
+      // System-default folders backfilled by 0022 migration. Pick "Brief".
+      const [briefFolder] = await tx<{ id: string }[]>`
+        SELECT id FROM document_folders WHERE firm_id = ${firmId}
+          AND project_id = ${p.id} AND parent_folder_id IS NULL AND lower(name) = 'brief'
+        LIMIT 1
+      `;
+      const [designFolder] = await tx<{ id: string }[]>`
+        SELECT id FROM document_folders WHERE firm_id = ${firmId}
+          AND project_id = ${p.id} AND parent_folder_id IS NULL AND lower(name) = 'design'
+        LIMIT 1
+      `;
+      const [photosFolder] = await tx<{ id: string }[]>`
+        SELECT id FROM document_folders WHERE firm_id = ${firmId}
+          AND project_id = ${p.id} AND parent_folder_id IS NULL AND lower(name) = 'progress photos'
+        LIMIT 1
+      `;
+      if (!briefFolder || !designFolder || !photosFolder) continue;
+
+      // 1) Single Brief PDF
+      const [doc1] = await tx<{ id: string }[]>`
+        INSERT INTO documents
+          (firm_id, source_channel, storage_path, mime_type, size_bytes, original_filename,
+           classifier_result, routing_status, associated_project_id, folder_id,
+           original_mime_type, original_file_size_bytes, display_name)
+        SELECT ${firmId}, 'upload', ${"firm/" + firmId + "/brief-" + p.id.slice(0, 8) + ".pdf"},
+               'application/pdf', 102400, 'project-brief.pdf',
+               ${tx.json({ doc_type: "brief" })}, 'routed',
+               ${p.id}, ${briefFolder.id},
+               'application/pdf', 102400, 'Project brief'
+         WHERE NOT EXISTS (
+           SELECT 1 FROM documents WHERE firm_id = ${firmId} AND associated_project_id = ${p.id}
+             AND original_filename = 'project-brief.pdf'
+         )
+        RETURNING id
+      `;
+      if (doc1) {
+        const [v1] = await tx<{ id: string }[]>`
+          INSERT INTO document_versions (firm_id, document_id, version_number, file_url,
+            mime_type, file_size_bytes, is_current)
+          VALUES (${firmId}, ${doc1.id}, 1,
+                  ${"firm/" + firmId + "/brief-" + p.id.slice(0, 8) + ".pdf"},
+                  'application/pdf', 102400, true)
+          RETURNING id
+        `;
+        await tx`UPDATE documents SET current_version_id = ${v1!.id} WHERE id = ${doc1.id}`;
+      }
+
+      // 2) Design image (with two versions)
+      const [doc2] = await tx<{ id: string }[]>`
+        INSERT INTO documents
+          (firm_id, source_channel, storage_path, mime_type, size_bytes, original_filename,
+           classifier_result, routing_status, associated_project_id, folder_id,
+           original_mime_type, original_file_size_bytes, display_name)
+        SELECT ${firmId}, 'upload', ${"firm/" + firmId + "/design-v2-" + p.id.slice(0, 8) + ".jpg"},
+               'image/jpeg', 204800, 'living-room-design-v2.jpg',
+               ${tx.json({ doc_type: "design" })}, 'routed',
+               ${p.id}, ${designFolder.id},
+               'image/jpeg', 200000, 'Living room v2'
+         WHERE NOT EXISTS (
+           SELECT 1 FROM documents WHERE firm_id = ${firmId} AND associated_project_id = ${p.id}
+             AND original_filename = 'living-room-design-v2.jpg'
+         )
+        RETURNING id
+      `;
+      if (doc2) {
+        const [vA] = await tx<{ id: string }[]>`
+          INSERT INTO document_versions (firm_id, document_id, version_number, file_url,
+            mime_type, file_size_bytes, is_current, replacement_reason)
+          VALUES (${firmId}, ${doc2.id}, 1,
+                  ${"firm/" + firmId + "/design-v1-" + p.id.slice(0, 8) + ".jpg"},
+                  'image/jpeg', 200000, false, NULL)
+          RETURNING id
+        `;
+        const [vB] = await tx<{ id: string }[]>`
+          INSERT INTO document_versions (firm_id, document_id, version_number, file_url,
+            mime_type, file_size_bytes, is_current, replacement_reason)
+          VALUES (${firmId}, ${doc2.id}, 2,
+                  ${"firm/" + firmId + "/design-v2-" + p.id.slice(0, 8) + ".jpg"},
+                  'image/jpeg', 204800, true, 'Updated palette per client feedback')
+          RETURNING id
+        `;
+        await tx`UPDATE documents SET current_version_id = ${vB!.id} WHERE id = ${doc2.id}`;
+        // touch vA so it's referenced (idempotent guard)
+        void vA;
+      }
+
+      // 3) Bulk upload session — 3 progress photos sharing upload_session_id
+      const sessionRows = await tx<{ id: string }[]>`
+        SELECT id FROM documents WHERE firm_id = ${firmId} AND associated_project_id = ${p.id}
+          AND upload_session_id IS NOT NULL LIMIT 1
+      `;
+      if (sessionRows.length === 0) {
+        const sessionId = "00000000-0000-0000-0000-" + p.id.replace(/-/g, "").slice(0, 12);
+        for (let i = 1; i <= 3; i++) {
+          const fname = `progress-${i}.png`;
+          const [doc] = await tx<{ id: string }[]>`
+            INSERT INTO documents
+              (firm_id, source_channel, storage_path, mime_type, size_bytes, original_filename,
+               classifier_result, routing_status, associated_project_id, folder_id,
+               original_mime_type, original_file_size_bytes, upload_session_id)
+            VALUES (${firmId}, 'upload',
+                    ${"firm/" + firmId + "/" + fname},
+                    'image/png', 51200, ${fname},
+                    ${tx.json({ doc_type: "progress_photo" })}, 'routed',
+                    ${p.id}, ${photosFolder.id},
+                    'image/png', 51200, ${sessionId})
+            RETURNING id
+          `;
+          if (doc) {
+            const [v] = await tx<{ id: string }[]>`
+              INSERT INTO document_versions (firm_id, document_id, version_number, file_url,
+                mime_type, file_size_bytes, is_current)
+              VALUES (${firmId}, ${doc.id}, 1, ${"firm/" + firmId + "/" + fname},
+                      'image/png', 51200, true)
+              RETURNING id
+            `;
+            await tx`UPDATE documents SET current_version_id = ${v!.id} WHERE id = ${doc.id}`;
+          }
+        }
+      }
     }
   });
 }

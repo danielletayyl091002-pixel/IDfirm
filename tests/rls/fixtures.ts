@@ -49,6 +49,9 @@ export const FIRM_SCOPED_TABLES = [
   "deposit_protections",
   "deposit_release_milestones",
   "workplace_incidents",
+  // ── Slice 3F-A: File UX foundation ─────────────────────────────────
+  "document_folders",
+  "document_versions",
 ] as const;
 
 export const NON_ID_FIRM_SCOPED_TABLES = [

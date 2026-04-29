@@ -44,6 +44,7 @@ async function check1_rls() {
       "workplace_incidents",
       "project_financial_metrics","cashflow_forecasts","vendor_concentration",
       "subcontractor_concentration","ar_aging_per_client",
+      "document_folders","document_versions",
     ];
 
     const missing: string[] = [];

@@ -102,6 +102,11 @@ export const PERMISSIONS = {
   WORK_PERMIT_VIEW:    ["owner", "senior_designer", "admin", "site_supervisor"],
   WORK_PERMIT_EDIT:    ["owner", "senior_designer", "admin"],
 
+  // ── File UX foundation (slice 3F-A) ────────────────────────────────
+  DOCUMENT_FOLDER_MANAGE:    ["owner", "senior_designer", "admin"],
+  DOCUMENT_VERSION_REPLACE:  ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin"],
+  DOCUMENT_VERSION_RESTORE:  ["owner", "senior_designer", "admin"],
+
   // ── Financial intelligence (slice 3G Part B) ───────────────────────
   FINANCIALS_FULL_ACCESS:          ["owner"],
   FINANCIALS_OWN_PROJECTS:         ["owner", "senior_designer", "designer", "admin"],

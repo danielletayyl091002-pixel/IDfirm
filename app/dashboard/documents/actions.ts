@@ -11,6 +11,23 @@ import {
   uploadDocument, updateExtractedData, routeDocument, softDeleteDocument,
   softDeleteDocumentsBulk, bulkRouteDocumentsToProject,
 } from "@/lib/db/queries/documents";
+import {
+  createFolder as qCreateFolder, renameFolder as qRenameFolder,
+  moveFolder as qMoveFolder, deleteFolder as qDeleteFolder,
+} from "@/lib/db/queries/document-folders";
+import {
+  replaceDocument as qReplaceDocument, restoreVersion as qRestoreVersion,
+} from "@/lib/db/queries/document-versions";
+import {
+  bulkUploadDocuments as qBulkUploadDocuments,
+  moveDocument as qMoveDocument,
+  updateDocumentDisplayName as qUpdateDisplayName,
+} from "@/lib/db/queries/document-uploads";
+import { requirePermission } from "@/lib/auth/permissions";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { db } from "@/lib/db/client";
+import { documents } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
 import { parseBulkIds, type BulkActionRes } from "@/lib/validation/bulk";
 
 async function session() {
@@ -90,4 +107,150 @@ export async function bulkRouteDocumentsAction(ids: unknown, projectId: unknown)
   const affected = await bulkRouteDocumentsToProject(s.firmId, parsed.ids, pid);
   revalidatePath("/dashboard/documents");
   return { ok: true as const, affected };
+}
+
+// ─── Slice 3F-A — folder + version + bulk upload + display name ──────
+
+const FolderInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  projectId: z.string().uuid().nullable().optional(),
+  parentFolderId: z.string().uuid().nullable().optional(),
+  description: z.string().max(2000).nullable().optional(),
+});
+
+export async function createFolderAction(raw: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const input = FolderInputSchema.parse(raw);
+  const r = await qCreateFolder(s.firmId, {
+    name: input.name,
+    projectId: input.projectId ?? null,
+    parentFolderId: input.parentFolderId ?? null,
+    description: input.description ?? null,
+    createdByUserId: s.id,
+  });
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const, id: r.id };
+}
+
+export async function renameFolderAction(id: unknown, name: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const fid = z.string().uuid().parse(id);
+  const newName = z.string().trim().min(1).max(100).parse(name);
+  await qRenameFolder(s.firmId, fid, newName, s.id);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const };
+}
+
+export async function moveFolderAction(id: unknown, newParentId: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const fid = z.string().uuid().parse(id);
+  const np = newParentId === null || newParentId === undefined
+    ? null
+    : z.string().uuid().parse(newParentId);
+  await qMoveFolder(s.firmId, fid, np, s.id);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const };
+}
+
+export async function deleteFolderAction(id: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const fid = z.string().uuid().parse(id);
+  await qDeleteFolder(s.firmId, fid, s.id);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const };
+}
+
+async function getDocumentOwnerProjectId(firmId: string, documentId: string): Promise<string | null> {
+  const [r] = await db.select({ pid: documents.associatedProjectId })
+    .from(documents).where(and(eq(documents.firmId, firmId), eq(documents.id, documentId)));
+  return r?.pid ?? null;
+}
+
+export async function replaceDocumentAction(formData: FormData) {
+  const s = await sessionWithRole();
+  const documentId = z.string().uuid().parse(formData.get("documentId"));
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { ok: false as const, error: "no_file" };
+  const replacementReason = (formData.get("replacementReason") as string | null) ?? null;
+  // Designer-if-owner: pass projectId of the document (best-effort) as ownerId
+  // proxy — DESIGNER_IF_OWNER on this perm uses project ownership semantics.
+  const projectId = await getDocumentOwnerProjectId(s.firmId, documentId);
+  requirePermission(
+    s,
+    "DOCUMENT_VERSION_REPLACE",
+    { ownerId: s.id, projectId: projectId ?? undefined },
+  );
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const r = await qReplaceDocument(s.firmId, {
+    documentId,
+    buffer,
+    filename: file.name,
+    mimeType: file.type || "application/octet-stream",
+    uploadedByUserId: s.id,
+    replacementReason,
+  });
+  revalidatePath(`/dashboard/documents/${documentId}`);
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const, ...r };
+}
+
+export async function restoreVersionAction(documentId: unknown, versionId: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_VERSION_RESTORE");
+  const did = z.string().uuid().parse(documentId);
+  const vid = z.string().uuid().parse(versionId);
+  await qRestoreVersion(s.firmId, { documentId: did, versionId: vid, userId: s.id });
+  revalidatePath(`/dashboard/documents/${did}`);
+  return { ok: true as const };
+}
+
+export async function bulkUploadAction(formData: FormData) {
+  const s = await sessionWithRole();
+  // Permission: bulk upload is a documents-domain action gated via folder
+  // manage as a coarse proxy in 3F-A; 3F-B will refine when UI lands.
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const files = formData.getAll("file");
+  if (files.length === 0) return { ok: false as const, error: "no_files" };
+  const folderId = (formData.get("folderId") as string | null) ?? null;
+  const projectId = (formData.get("projectId") as string | null) ?? null;
+  const inputs = await Promise.all(files.map(async (f) => {
+    if (!(f instanceof File)) throw new Error("invalid_file");
+    return {
+      filename: f.name,
+      buffer: Buffer.from(await f.arrayBuffer()),
+      mimeType: f.type || "application/octet-stream",
+      folderId,
+      associatedProjectId: projectId,
+      uploadedByUserId: s.id,
+    };
+  }));
+  const r = await qBulkUploadDocuments(s.firmId, { files: inputs });
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const, ...r };
+}
+
+export async function moveDocumentAction(documentId: unknown, folderId: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const did = z.string().uuid().parse(documentId);
+  const fid = folderId === null || folderId === undefined ? null : z.string().uuid().parse(folderId);
+  await qMoveDocument(s.firmId, { documentId: did, folderId: fid, userId: s.id });
+  revalidatePath("/dashboard/documents");
+  return { ok: true as const };
+}
+
+export async function updateDisplayNameAction(documentId: unknown, displayName: unknown) {
+  const s = await sessionWithRole();
+  requirePermission(s, "DOCUMENT_FOLDER_MANAGE");
+  const did = z.string().uuid().parse(documentId);
+  const dn = displayName === null || displayName === undefined
+    ? null
+    : z.string().trim().min(1).max(255).parse(displayName);
+  await qUpdateDisplayName(s.firmId, { documentId: did, displayName: dn, userId: s.id });
+  revalidatePath(`/dashboard/documents/${did}`);
+  return { ok: true as const };
 }

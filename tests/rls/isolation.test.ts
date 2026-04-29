@@ -118,6 +118,8 @@ function minimalInsert(table: string, firmId: string): string {
     deposit_protections: `INSERT INTO deposit_protections (firm_id, project_id, total_deposit_cents) VALUES ('${firmId}', '${newUuid}', 100)`,
     deposit_release_milestones: `INSERT INTO deposit_release_milestones (firm_id, deposit_protection_id, milestone_id, release_pct_bps) VALUES ('${firmId}', '${newUuid}', '${newUuid}', 1000)`,
     workplace_incidents: `INSERT INTO workplace_incidents (firm_id, project_id, severity, title, description) VALUES ('${firmId}', '${newUuid}', 'minor', 'rls-${Math.random()}', 'rls')`,
+    document_folders: `INSERT INTO document_folders (firm_id, name) VALUES ('${firmId}', 'rls-${Math.random()}')`,
+    document_versions: `INSERT INTO document_versions (firm_id, document_id, version_number, file_url) VALUES ('${firmId}', '${newUuid}', 1, '/tmp/x')`,
   };
   const stmt = rows[table];
   if (!stmt) throw new Error(`minimalInsert: no template for ${table}`);
@@ -232,7 +234,7 @@ describe("RLS isolation — FORCE + current_firm_id()", () => {
         const ids = bRows[t] ?? [];
         if (ids.length === 0) continue;
         const idList = ids.map((i) => `'${i}'`).join(",");
-        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs", "firm_contract_templates", "dispute_events"].includes(t)
+        const col = ["client_portal_events", "memory_chunks", "agent_runs", "events", "sync_runs", "metrics_snapshots", "report_runs", "firm_contract_templates", "dispute_events", "document_versions"].includes(t)
           ? "firm_id"
           : "updated_at";
         const assignment = col === "firm_id"
@@ -528,6 +530,23 @@ describe("RLS isolation — slice 3D.2-A CaseTrust + MOM + safety tables", () =>
     });
     expect(seen).toBe(0);
   });
+
+  // ─── Slice 3F-A: File UX foundation per-table denial ───────────────
+  for (const t of ["document_folders", "document_versions"] as const) {
+    it(`${t}: Firm B cannot SELECT Firm A rows by direct PK lookup`, async () => {
+      const aIds = await asFirm(FIRM_A, async (tx) => {
+        const rows = await tx.unsafe(`SELECT id FROM ${t} LIMIT 5`);
+        return (rows as unknown as { id: string }[]).map((r) => r.id);
+      });
+      expect(aIds.length, `${t}: seed must populate at least 1 Firm A row`).toBeGreaterThanOrEqual(1);
+      const seen = await asFirm(FIRM_B, async (tx) => {
+        const idList = aIds.map((i) => `'${i}'`).join(",");
+        const rows = await tx.unsafe(`SELECT count(*)::int AS n FROM ${t} WHERE id IN (${idList})`);
+        return (rows[0] as unknown as { n: number }).n;
+      });
+      expect(seen, `${t}: Firm B leaked Firm A rows`).toBe(0);
+    });
+  }
 
   it("incident_attachments: Firm B cannot SELECT Firm A composite-PK rows", async () => {
     const aRows = await asFirm(FIRM_A, async (tx) =>
