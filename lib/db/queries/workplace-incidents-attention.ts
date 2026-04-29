@@ -69,7 +69,9 @@ export async function listOpenOlderThan(firmId: string, days = 7): Promise<Incid
 /** Combined attention count for the safety sidebar badge. */
 export async function countSafetyAttention(firmId: string): Promise<number> {
   return withFirm(firmId, async (tx) => {
-    const cutoff = new Date(Date.now() - 7 * 86_400_000);
+    // postgres.js cannot bind a Date through a dsql template — pass ISO
+    // string and cast in SQL.
+    const cutoffIso = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const [r] = await tx.select({ n: dsql<number>`count(*)::int` })
       .from(workplaceIncidents)
       .where(
@@ -77,7 +79,7 @@ export async function countSafetyAttention(firmId: string): Promise<number> {
           ne(workplaceIncidents.status, "closed"),
           // either MOM-pending OR older than 7 days (use OR via dsql for portability)
           dsql`(${workplaceIncidents.momForm1aRequired} = true AND ${workplaceIncidents.momForm1aSubmittedAt} IS NULL)
-               OR ${workplaceIncidents.occurredAt} < ${cutoff}`,
+               OR ${workplaceIncidents.occurredAt} < ${cutoffIso}::timestamptz`,
         ),
       );
     return r?.n ?? 0;
