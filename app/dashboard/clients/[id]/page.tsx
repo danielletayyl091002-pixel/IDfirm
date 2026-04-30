@@ -17,6 +17,7 @@ import { TasksPanel } from "@/components/tasks/tasks-panel";
 import { LinkedEntitiesPanel } from "@/components/linked-entities/linked-panel";
 import { centsToSgd } from "@/lib/utils";
 import { PHASE_LABELS } from "@/lib/project-execution/phases";
+import { TierPill } from "../_parts/tier-pill";
 
 export default async function ClientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await getDevSession();
@@ -43,7 +44,12 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
     <div>
       <Link href="/dashboard/clients" className="mb-2 inline-block text-xs text-muted-foreground hover:text-foreground hover:underline">← All clients</Link>
       <PageHeader
-        title={client.name}
+        title={
+          <span className="inline-flex items-center gap-3">
+            {client.name}
+            <TierPill tier={client.tier} />
+          </span>
+        }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             {client.email && <span>{client.email}</span>}

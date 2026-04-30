@@ -25,7 +25,11 @@
     "verify:file-ux:folders-versions": "tsx scripts/verify-file-ux-folders-versions.ts",
     "verify:file-ux:uploads": "tsx scripts/verify-file-ux-uploads.ts",
     "verify:file-ux": "pnpm verify:file-ux:folders-versions && pnpm verify:file-ux:uploads",
-    "verify:file-ux-ui": "tsx scripts/verify-file-ux-ui.ts"
+    "verify:file-ux-ui": "tsx scripts/verify-file-ux-ui.ts",
+    "verify:client-lifecycle:tier-touchpoints": "tsx scripts/verify-client-lifecycle-tier-touchpoints.ts",
+    "verify:client-lifecycle:dlp-defects": "tsx scripts/verify-client-lifecycle-dlp-defects.ts",
+    "verify:client-lifecycle:maintenance-upsell-referrals": "tsx scripts/verify-client-lifecycle-maintenance-upsell-referrals.ts",
+    "verify:client-lifecycle": "pnpm verify:client-lifecycle:tier-touchpoints && pnpm verify:client-lifecycle:dlp-defects && pnpm verify:client-lifecycle:maintenance-upsell-referrals"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

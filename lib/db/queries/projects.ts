@@ -228,6 +228,27 @@ export async function transitionPhase(
       payload: { from: current.currentPhase, to: toPhase, notes },
     });
 
+    // Slice 3H-A.2: when entering handover, fire-and-forget DLP +
+    // touchpoint generation. Failures must NOT fail the transition.
+    if (toPhase === "handover") {
+      const handoverAt = new Date();
+      // Lazy-imported so projects.ts stays a leaf in the dependency graph.
+      void Promise.resolve().then(async () => {
+        try {
+          const { createDLPForProject } = await import("@/lib/clients/dlp");
+          await createDLPForProject(firmId, projectId, handoverAt);
+        } catch (e) {
+          console.error("dlp gen failed", e);
+        }
+        try {
+          const { generateTouchpointsForProject } = await import("@/lib/clients/touchpoints");
+          await generateTouchpointsForProject(firmId, projectId, handoverAt);
+        } catch (e) {
+          console.error("touchpoint gen failed", e);
+        }
+      }).catch((e) => console.error("dlp/touchpoint gen failed", e));
+    }
+
     // Auto-seed default milestones for the new phase if none exist.
     const [existing] = await tx.select({ n: dsql<number>`count(*)::int` })
       .from(projectMilestones)

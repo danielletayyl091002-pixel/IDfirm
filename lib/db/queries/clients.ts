@@ -17,6 +17,7 @@ export type ClientListRow = {
   upsellCandidate: boolean;
   metricsComputedAt: string | null;
   createdAt: string;
+  tier: string;
 };
 
 export async function listClients(
@@ -37,6 +38,7 @@ export async function listClients(
     const rows = await tx.select({
       id: clients.id, name: clients.name, email: clients.email, phone: clients.phone,
       address: clients.address, createdAt: clients.createdAt,
+      tier: clients.tier,
       ltv: clientMetrics.lifetimeValueCents,
       active: clientMetrics.activeProjectCount,
       total: clientMetrics.totalProjectCount,
@@ -67,6 +69,7 @@ export async function listClients(
       upsellCandidate: Boolean(r.upsell),
       metricsComputedAt: r.computedAt?.toISOString() ?? null,
       createdAt: r.createdAt.toISOString(),
+      tier: r.tier,
     }));
   });
 }

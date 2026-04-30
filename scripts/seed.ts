@@ -1008,9 +1008,9 @@ async function main() {
   await seedFileUxDemo(FIRM_A);
   await seedFileUxDemo(FIRM_B);
 
-  console.log("seeding client lifecycle placeholders (3H-A.1)...");
-  await seedClientLifecyclePlaceholders(FIRM_A);
-  await seedClientLifecyclePlaceholders(FIRM_B);
+  console.log("seeding client lifecycle data (3H-A.2)...");
+  await seedClientLifecycleData(FIRM_A);
+  await seedClientLifecycleData(FIRM_B);
 
   console.log("seeding financial-intelligence demo data...");
   await seedFinancialIntelligenceDemo(FIRM_A);
@@ -1273,126 +1273,325 @@ async function seedFileUxDemo(firmId: string) {
   });
 }
 
-// ─── 3H-A.1: client-lifecycle placeholder seed ─────────────────────────
+// ─── 3H-A.2: realistic client-lifecycle seed ────────────────────────
 //
-// Placeholder rows so RLS isolation tests pass on the foundation commit.
-// Slice 3H-A.2+ will replace these with realistic lifecycle seed data.
-async function seedClientLifecyclePlaceholders(firmId: string) {
+// Per firm:
+//   • Transition the [3C] Designer-owned project into handover phase
+//     (which fires the DLP + 5 touchpoints generation hook).
+//   • Mark one client tier='vip' tier_override=true (manual VIP).
+//   • Inflate one client's LTV → auto-VIP path via refreshClientMetrics.
+//   • 2 referral chains (ClientA → ClientB → ClientC).
+//   • 1 active maintenance contract per firm with first visit completed.
+//   • 2 upsell opportunities (one qualified, one proposed).
+//   • 2 defects on the handover project (one fixed, one under_review).
+//   • refreshClientMetrics for every client.
+//   • refreshReferralCredits for the introducing clients.
+async function seedClientLifecycleData(firmId: string) {
+  // 1) Transition the [3C] designer-owned project to handover via the helper
+  //    so the transitionPhase hook fires DLP + touchpoint generation.
+  const { transitionPhase } = await import("../lib/db/queries/projects");
+  const { recordReferral, refreshReferralCredits } = await import("../lib/clients/referrals");
+  const { createContract, markVisitCompleted } = await import("../lib/clients/maintenance");
+  const { createOpportunity, updateUpsellStatus } = await import("../lib/clients/upsells");
+  const { raiseDefect, updateDefectStatus } = await import("../lib/clients/defects");
+  const { refreshClientMetrics, updateClientTier } = await import("../lib/db/queries/client-lifecycle");
+
+  // ── Walk project to handover so the hook fires ──
+  let handoverProjectId: string | null = null;
+  let designerId: string | null = null;
   await client.begin(async (tx) => {
     await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+    const [proj] = await tx<{ id: string; phase: string; ownerUserId: string | null }[]>`
+      SELECT id, current_phase::text AS phase, owner_user_id AS "ownerUserId"
+      FROM projects
+      WHERE firm_id = ${firmId} AND name = '[3C] Designer-owned project'
+      LIMIT 1
+    `;
+    if (proj) handoverProjectId = proj.id;
+    const [d] = await tx<{ id: string }[]>`
+      SELECT id FROM users WHERE firm_id = ${firmId} AND role = 'designer' LIMIT 1
+    `;
+    if (d) designerId = d.id;
+  });
 
-    const [project] = await tx<{ id: string }[]>`
-      SELECT id FROM projects WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 1
-    `;
-    const clients = await tx<{ id: string }[]>`
-      SELECT id FROM clients WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 2
-    `;
-    if (!project || clients.length === 0) return;
-    const client1 = clients[0]!;
-    const client2 = clients[1];
-
-    const [doc] = await tx<{ id: string }[]>`
-      SELECT id FROM documents WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 1
-    `;
-
-    // 1) dlp_records — UNIQUE (firm_id, project_id) → ON CONFLICT DO NOTHING
-    await tx`
-      INSERT INTO dlp_records (firm_id, project_id, client_id, status,
-                               start_date, end_date, duration_months)
-      VALUES (${firmId}, ${project.id}, ${client1.id}, 'active',
-              (now() - interval '1 day')::date,
-              (now() + interval '365 days')::date, 12)
-      ON CONFLICT (firm_id, project_id) DO NOTHING
-    `;
-    const [dlp] = await tx<{ id: string }[]>`
-      SELECT id FROM dlp_records WHERE firm_id = ${firmId} AND project_id = ${project.id} LIMIT 1
-    `;
-
-    // 2) defects — guard by title
-    await tx`
-      INSERT INTO defects (firm_id, project_id, dlp_id, title, description,
-                           severity, status, raised_by_party)
-      SELECT ${firmId}, ${project.id}, ${dlp ? dlp.id : null}, 'Placeholder defect',
-             'Seeded for RLS test', 'cosmetic', 'reported', 'firm'
-       WHERE NOT EXISTS (
-         SELECT 1 FROM defects WHERE firm_id = ${firmId}
-           AND project_id = ${project.id} AND title = 'Placeholder defect'
-       )
-    `;
-    const [defect] = await tx<{ id: string }[]>`
-      SELECT id FROM defects WHERE firm_id = ${firmId}
-        AND project_id = ${project.id} AND title = 'Placeholder defect' LIMIT 1
-    `;
-
-    // 3) defect_attachments — composite PK (firm_id, defect_id, document_id)
-    if (defect && doc) {
-      await tx`
-        INSERT INTO defect_attachments (firm_id, defect_id, document_id, caption)
-        VALUES (${firmId}, ${defect.id}, ${doc.id}, 'Placeholder attachment')
-        ON CONFLICT (firm_id, defect_id, document_id) DO NOTHING
-      `;
+  if (handoverProjectId && designerId) {
+    // Fast-forward through phases that gate handover.
+    const PHASES_TO_HANDOVER = [
+      "tiling_flooring", "plumbing", "electrical", "painting", "finishing", "installation", "handover",
+    ] as const;
+    for (const phase of PHASES_TO_HANDOVER) {
+      const r = await transitionPhase(
+        firmId, handoverProjectId, phase, designerId,
+        `[3H-A.2 seed] advancing to ${phase}`,
+        // Override permits gate (some seed projects have blocking required_not_started permits).
+        { reason: "[3H-A.2 seed] override permits gate for lifecycle demo" },
+      );
+      if (!r.ok && r.error !== "already_in_phase") {
+        console.warn(`[seed:lifecycle] transition to ${phase} failed: ${r.error}`);
+      }
     }
+    // Wait for fire-and-forget hook to settle (small grace period).
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
 
-    // 4) client_touchpoints — guard by title + client
-    await tx`
-      INSERT INTO client_touchpoints (firm_id, client_id, touchpoint_type, status,
-                                      due_at, title)
-      SELECT ${firmId}, ${client1.id}, 'check_in', 'scheduled',
-             now() + interval '7 days', 'Placeholder touchpoint'
-       WHERE NOT EXISTS (
-         SELECT 1 FROM client_touchpoints WHERE firm_id = ${firmId}
-           AND client_id = ${client1.id} AND title = 'Placeholder touchpoint'
-       )
-    `;
-
-    // 5) maintenance_contracts — guard by title (notes) + client
-    await tx`
-      INSERT INTO maintenance_contracts (firm_id, client_id, status, service_type,
-                                         frequency, start_date, end_date,
-                                         annual_value_cents, visit_value_cents, notes)
-      SELECT ${firmId}, ${client1.id}, 'active', 'general', 'quarterly',
-             now()::date, (now() + interval '365 days')::date,
-             60000, 15000, 'Placeholder contract'
-       WHERE NOT EXISTS (
-         SELECT 1 FROM maintenance_contracts WHERE firm_id = ${firmId}
-           AND client_id = ${client1.id} AND notes = 'Placeholder contract'
-       )
-    `;
-    const [contract] = await tx<{ id: string }[]>`
-      SELECT id FROM maintenance_contracts WHERE firm_id = ${firmId}
-        AND client_id = ${client1.id} AND notes = 'Placeholder contract' LIMIT 1
-    `;
-
-    // 6) maintenance_visits — guard by contract + scheduled_date
-    if (contract) {
+  // 2) Ensure we have ≥3 clients per firm: add VIP-demo + referral-chain clients
+  //    so 3H-A.2 demos have data even though base seed only creates 2.
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+    const extras: Array<{ name: string; email: string }> = [
+      { name: "[3H-A.2] VIP demo client", email: "vip@example.sg" },
+      { name: "[3H-A.2] Referral chain client", email: "ref@example.sg" },
+    ];
+    for (const ex of extras) {
       await tx`
-        INSERT INTO maintenance_visits (firm_id, contract_id, scheduled_date, visit_status)
-        SELECT ${firmId}, ${contract.id}, (now() + interval '30 days')::date, 'scheduled'
+        INSERT INTO clients (firm_id, name, email, pdpa_consent_at)
+        SELECT ${firmId}, ${ex.name}, ${ex.email}, now()
          WHERE NOT EXISTS (
-           SELECT 1 FROM maintenance_visits WHERE firm_id = ${firmId}
-             AND contract_id = ${contract.id}
-             AND scheduled_date = (now() + interval '30 days')::date
+           SELECT 1 FROM clients WHERE firm_id = ${firmId} AND name = ${ex.name}
          )
       `;
     }
+  });
 
-    // 7) upsell_opportunities — guard by title + client
-    await tx`
-      INSERT INTO upsell_opportunities (firm_id, client_id, status, source, title)
-      SELECT ${firmId}, ${client1.id}, 'identified', 'manual', 'Placeholder opp'
-       WHERE NOT EXISTS (
-         SELECT 1 FROM upsell_opportunities WHERE firm_id = ${firmId}
-           AND client_id = ${client1.id} AND title = 'Placeholder opp'
-       )
+  const clientIds: string[] = [];
+  let vipDemoClientId: string | null = null;
+  let referralChainClientId: string | null = null;
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+    const rows = await tx<{ id: string; name: string }[]>`
+      SELECT id, name FROM clients WHERE firm_id = ${firmId} ORDER BY created_at ASC
     `;
+    for (const r of rows) {
+      clientIds.push(r.id);
+      if (r.name === "[3H-A.2] VIP demo client") vipDemoClientId = r.id;
+      if (r.name === "[3H-A.2] Referral chain client") referralChainClientId = r.id;
+    }
+  });
+  if (clientIds.length === 0) return;
 
-    // 8) referral_credits — needs TWO clients per firm; skip if only 1.
-    if (client2) {
+  // Manual VIP: first client (Mr Tan).
+  if (clientIds[0]) {
+    await updateClientTier(firmId, clientIds[0], "vip", true, null);
+  }
+
+  // Auto-VIP via inflated LTV: synthesize a project + paid invoice for the
+  // VIP demo client, then refreshClientMetrics computes tier='vip' (override=false).
+  if (vipDemoClientId) {
+    let demoProjectId: string | null = null;
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      const [existing] = await tx<{ id: string }[]>`
+        SELECT id FROM projects WHERE firm_id = ${firmId}
+          AND client_id = ${vipDemoClientId!}
+          AND name = '[3H-A.2] VIP demo project' LIMIT 1
+      `;
+      if (existing) {
+        demoProjectId = existing.id;
+      } else {
+        const [p] = await tx<{ id: string }[]>`
+          INSERT INTO projects (firm_id, client_id, name, property_address, status,
+                                current_phase, property_category, hdb_subtype, hdb_room_type,
+                                budget_total_cents)
+          VALUES (${firmId}, ${vipDemoClientId!}, '[3H-A.2] VIP demo project',
+                  'Blk 1 VIP Way #15-15', 'completed', 'closed',
+                  'condo'::property_category, 'not_applicable'::hdb_subtype,
+                  'not_applicable'::hdb_room_type, 27250000)
+          RETURNING id
+        `;
+        demoProjectId = p!.id;
+      }
+      if (demoProjectId) {
+        await tx`
+          INSERT INTO invoices (firm_id, project_id, type, amount_cents, gst_cents, total_cents, status, paid_at)
+          SELECT ${firmId}, ${demoProjectId}, 'final', 25000000, 2250000, 27250000, 'paid', now() - interval '10 days'
+           WHERE NOT EXISTS (
+             SELECT 1 FROM invoices WHERE firm_id = ${firmId}
+               AND project_id = ${demoProjectId} AND amount_cents = 25000000
+           )
+        `;
+      }
+    });
+    await refreshClientMetrics(firmId, vipDemoClientId);
+  }
+
+  // 3) Referral chain: clientIds[0] → vipDemoClientId → referralChainClientId.
+  if (clientIds[0] && vipDemoClientId && referralChainClientId) {
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      // Reset any prior referral pointers so the chain is deterministic.
       await tx`
-        INSERT INTO referral_credits (firm_id, introducing_client_id, referred_client_id,
-                                      referred_project_count, referred_lifetime_value_cents)
-        VALUES (${firmId}, ${client1.id}, ${client2.id}, 0, 0)
-        ON CONFLICT (firm_id, introducing_client_id, referred_client_id) DO NOTHING
+        UPDATE clients SET referred_by_client_id = NULL, referred_by_user_id = NULL
+        WHERE firm_id = ${firmId} AND id IN (${vipDemoClientId!}, ${referralChainClientId!})
+      `;
+    });
+    await recordReferral(firmId, vipDemoClientId, clientIds[0], designerId);
+    await recordReferral(firmId, referralChainClientId, vipDemoClientId, designerId);
+    await refreshReferralCredits(firmId, clientIds[0]);
+    await refreshReferralCredits(firmId, vipDemoClientId);
+  }
+
+  // 4) Active maintenance contract on the first client with first visit completed.
+  if (clientIds[0]) {
+    // Idempotent guard: skip if a contract titled "Quarterly aircon servicing" already exists.
+    let contractId: string | null = null;
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      const [existing] = await tx<{ id: string }[]>`
+        SELECT id FROM maintenance_contracts
+         WHERE firm_id = ${firmId} AND client_id = ${clientIds[0]!}
+           AND notes = 'Quarterly aircon servicing'
+         LIMIT 1
+      `;
+      if (existing) contractId = existing.id;
+    });
+    if (!contractId) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const oneYr = new Date(); oneYr.setUTCFullYear(oneYr.getUTCFullYear() + 1);
+      const r = await createContract(firmId, {
+        clientId: clientIds[0],
+        serviceType: "aircon_servicing",
+        frequency: "quarterly",
+        startDate: todayIso,
+        endDate: oneYr.toISOString().slice(0, 10),
+        annualValueCents: 60000,
+        visitValueCents: 15000,
+        notes: "Quarterly aircon servicing",
+      }, designerId);
+      if (r.ok) contractId = r.id;
+    }
+    // Mark the first visit completed (idempotent: skip if already completed).
+    if (contractId) {
+      let firstVisitId: string | null = null;
+      await client.begin(async (tx) => {
+        await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+        const [v] = await tx<{ id: string; visitStatus: string }[]>`
+          SELECT id, visit_status AS "visitStatus" FROM maintenance_visits
+           WHERE firm_id = ${firmId} AND contract_id = ${contractId!}
+           ORDER BY scheduled_date ASC LIMIT 1
+        `;
+        if (v && v.visitStatus !== "completed") firstVisitId = v.id;
+      });
+      if (firstVisitId) {
+        await markVisitCompleted(firmId, firstVisitId, designerId, {
+          notes: "[3H-A.2 seed] First quarterly visit completed",
+          generatesInvoice: false,
+        });
+      }
+    }
+  }
+
+  // 5) Upsell opportunities: 2 per firm.
+  if (clientIds[0]) {
+    let opp1Id: string | null = null;
+    let opp2Id: string | null = null;
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      const [e1] = await tx<{ id: string }[]>`
+        SELECT id FROM upsell_opportunities
+         WHERE firm_id = ${firmId} AND client_id = ${clientIds[0]!}
+           AND title = '[3H-A.2] Master bedroom refresh' LIMIT 1
+      `;
+      if (e1) opp1Id = e1.id;
+      const [e2] = await tx<{ id: string }[]>`
+        SELECT id FROM upsell_opportunities
+         WHERE firm_id = ${firmId} AND client_id = ${clientIds[0]!}
+           AND title = '[3H-A.2] Smart home upgrade' LIMIT 1
+      `;
+      if (e2) opp2Id = e2.id;
+    });
+    if (!opp1Id) {
+      const r = await createOpportunity(firmId, clientIds[0], "post_handover_review",
+        "[3H-A.2] Master bedroom refresh",
+        { description: "Refresh paint + new wardrobe", estimatedValueCents: 800000 },
+        designerId);
+      if (r.ok) opp1Id = r.id;
+    }
+    if (opp1Id) {
+      // Walk to qualified.
+      await updateUpsellStatus(firmId, opp1Id, "contacted", designerId);
+      await updateUpsellStatus(firmId, opp1Id, "qualified", designerId);
+    }
+    if (!opp2Id) {
+      const r = await createOpportunity(firmId, clientIds[0], "client_request",
+        "[3H-A.2] Smart home upgrade",
+        { description: "Lighting + thermostat automation", estimatedValueCents: 2500000 },
+        designerId);
+      if (r.ok) opp2Id = r.id;
+    }
+    if (opp2Id) {
+      // Walk to proposed.
+      await updateUpsellStatus(firmId, opp2Id, "contacted", designerId);
+      await updateUpsellStatus(firmId, opp2Id, "qualified", designerId);
+      await updateUpsellStatus(firmId, opp2Id, "proposed", designerId);
+    }
+  }
+
+  // 6) Defects on the handover project: one 'fixed' (not closed), one 'under_review'.
+  if (handoverProjectId) {
+    let defectAId: string | null = null;
+    let defectBId: string | null = null;
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      const [a] = await tx<{ id: string }[]>`
+        SELECT id FROM defects
+         WHERE firm_id = ${firmId} AND project_id = ${handoverProjectId!}
+           AND title = '[3H-A.2] Bathroom door alignment' LIMIT 1
+      `;
+      if (a) defectAId = a.id;
+      const [b] = await tx<{ id: string }[]>`
+        SELECT id FROM defects
+         WHERE firm_id = ${firmId} AND project_id = ${handoverProjectId!}
+           AND title = '[3H-A.2] Living room paint blemish' LIMIT 1
+      `;
+      if (b) defectBId = b.id;
+    });
+    if (!defectAId) {
+      const r = await raiseDefect(firmId, handoverProjectId,
+        { userId: designerId, party: "client" },
+        "minor", "[3H-A.2] Bathroom door alignment",
+        "Master bathroom door catches frame at top corner.",
+        { location: "master bath" });
+      if (r.ok) defectAId = r.id;
+    }
+    if (defectAId) {
+      // Walk to fixed.
+      await updateDefectStatus(firmId, defectAId, "under_review", designerId);
+      await updateDefectStatus(firmId, defectAId, "fix_scheduled", designerId);
+      await updateDefectStatus(firmId, defectAId, "fixed", designerId);
+    }
+    if (!defectBId) {
+      const r = await raiseDefect(firmId, handoverProjectId,
+        { userId: designerId, party: "client" },
+        "cosmetic", "[3H-A.2] Living room paint blemish",
+        "Small paint splatter near skirting in living area.",
+        { location: "living room" });
+      if (r.ok) defectBId = r.id;
+    }
+    if (defectBId) {
+      await updateDefectStatus(firmId, defectBId, "under_review", designerId);
+    }
+  }
+
+  // 7) refreshClientMetrics for every client.
+  for (const cid of clientIds) {
+    await refreshClientMetrics(firmId, cid);
+  }
+
+  // 8) defect_attachments — RLS isolation test requires ≥1 row per firm.
+  //    Wire one of the seeded defects to an existing document.
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+    const [defectRow] = await tx<{ id: string }[]>`
+      SELECT id FROM defects WHERE firm_id = ${firmId} LIMIT 1
+    `;
+    const [docRow] = await tx<{ id: string }[]>`
+      SELECT id FROM documents WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 1
+    `;
+    if (defectRow && docRow) {
+      await tx`
+        INSERT INTO defect_attachments (firm_id, defect_id, document_id, caption)
+        VALUES (${firmId}, ${defectRow.id}, ${docRow.id}, '[3H-A.2 seed] defect site photo')
+        ON CONFLICT (firm_id, defect_id, document_id) DO NOTHING
       `;
     }
   });

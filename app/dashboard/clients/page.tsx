@@ -9,6 +9,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard } from "@/components/layout/content-card";
 import { centsToSgd } from "@/lib/utils";
+import { TierPill } from "./_parts/tier-pill";
 
 export default async function ClientsPage({
   searchParams,
@@ -67,7 +68,10 @@ export default async function ClientsPage({
               {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>
-                    <Link href={`/dashboard/clients/${r.id}` as never} className="font-medium text-primary underline-offset-2 hover:underline">{r.name}</Link>
+                    <span className="inline-flex items-center gap-2">
+                      <Link href={`/dashboard/clients/${r.id}` as never} className="font-medium text-primary underline-offset-2 hover:underline">{r.name}</Link>
+                      <TierPill tier={r.tier} />
+                    </span>
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     <div>{r.email ?? "—"}</div>

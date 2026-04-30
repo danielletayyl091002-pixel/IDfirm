@@ -1,0 +1,21 @@
+feat: client lifecycle helpers, queries, actions, realistic seed (slice 3H-A.2)
+
+- 7 lib/clients/* helper modules: tier-rules, touchpoints, dlp, defects,
+  maintenance, upsells, referrals — all atomic via withFirm + event-sourced.
+- lib/db/queries/client-lifecycle.ts: get360ForClient aggregator,
+  listClientsByTier, updateClientTier, refreshClientMetrics
+  (auto-tier when !tier_override).
+- 17 permission-gated server actions in app/dashboard/clients/actions.ts.
+- transitionPhase hook: handover auto-creates DLP + 5 scheduled
+  touchpoints (non-blocking — failure doesn't fail the transition).
+- Tier badge in clients list + detail (TierPill in _parts/).
+- Realistic lifecycle seed: VIP tier (manual + auto), referral chain,
+  active maintenance contract with visits, upsell pipeline, 2 defects
+  per firm. Replaces placeholders from 3H-A.1.
+- 3 verify-client-lifecycle-* scripts split by domain (~37 assertions).
+
+UI redesign — clients-pipeline route, client detail tabs (Touchpoints,
+DLP, Maintenance, Upsell, Referrals), project detail tabs, today
+sections — ships in 3H-B.
+
+Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
