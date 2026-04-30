@@ -45,6 +45,8 @@ async function check1_rls() {
       "project_financial_metrics","cashflow_forecasts","vendor_concentration",
       "subcontractor_concentration","ar_aging_per_client",
       "document_folders","document_versions",
+      "client_touchpoints","dlp_records","defects","defect_attachments",
+      "maintenance_contracts","maintenance_visits","upsell_opportunities","referral_credits",
     ];
 
     const missing: string[] = [];

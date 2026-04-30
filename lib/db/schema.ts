@@ -104,6 +104,14 @@ export const firms = pgTable("firms", {
   maxFileSizeMb: integer("max_file_size_mb").notNull().default(25),
   allowedFileTypes: text("allowed_file_types").array().notNull()
     .default(sql`ARRAY['pdf','jpg','jpeg','png','webp','gif','docx','xlsx','csv','txt','dwg','dxf']::text[]`),
+  // Slice 3H-A — Client Lifecycle foundation
+  tierThresholds: jsonb("tier_thresholds").notNull()
+    .default(sql`'{"vip_min_cents": 20000000, "standard_min_cents": 5000000}'::jsonb`),
+  touchpointSchedule: jsonb("touchpoint_schedule").notNull()
+    .default(sql`'{"days_after_handover": [30, 60, 90, 180, 365]}'::jsonb`),
+  dlpDefaultMonths: integer("dlp_default_months").notNull().default(12),
+  responseSlaByTier: jsonb("response_sla_by_tier").notNull()
+    .default(sql`'{"vip": 4, "standard": 24, "one_off": 48, "prospect": 24}'::jsonb`),
   ...timestamps,
 });
 
@@ -126,6 +134,53 @@ export const users = pgTable(
   (t) => [index("users_firm_id_idx").on(t.firmId)]
 );
 
+// ─── 0023_client_lifecycle enums (pre-declared so clients table can reference) ──
+export const clientTier = pgEnum("client_tier", ["vip", "standard", "one_off", "prospect"]);
+export type ClientTier = (typeof clientTier.enumValues)[number];
+
+export const touchpointType = pgEnum("touchpoint_type", [
+  "check_in", "defect_review", "maintenance_offer", "referral_request",
+  "anniversary", "post_handover_survey", "custom",
+]);
+export type TouchpointType = (typeof touchpointType.enumValues)[number];
+
+export const touchpointStatus = pgEnum("touchpoint_status", [
+  "scheduled", "sent", "completed", "skipped", "cancelled",
+]);
+export type TouchpointStatus = (typeof touchpointStatus.enumValues)[number];
+
+export const dlpStatus = pgEnum("dlp_status", ["active", "extended", "closed", "waived"]);
+export type DlpStatus = (typeof dlpStatus.enumValues)[number];
+
+export const defectStatus = pgEnum("defect_status", [
+  "reported", "under_review", "fix_scheduled", "fixed", "disputed", "closed",
+]);
+export type DefectStatus = (typeof defectStatus.enumValues)[number];
+
+export const defectSeverity = pgEnum("defect_severity", ["cosmetic", "minor", "major", "critical"]);
+export type DefectSeverity = (typeof defectSeverity.enumValues)[number];
+
+export const maintenanceFrequency = pgEnum("maintenance_frequency", [
+  "annual", "semi_annual", "quarterly", "monthly", "on_demand",
+]);
+export type MaintenanceFrequency = (typeof maintenanceFrequency.enumValues)[number];
+
+export const maintenanceServiceType = pgEnum("maintenance_service_type", [
+  "aircon_servicing", "touchup_painting", "deep_clean", "plumbing_check",
+  "electrical_check", "pest_control", "general", "custom",
+]);
+export type MaintenanceServiceType = (typeof maintenanceServiceType.enumValues)[number];
+
+export const maintenanceContractStatus = pgEnum("maintenance_contract_status", [
+  "draft", "active", "paused", "expired", "cancelled", "renewing",
+]);
+export type MaintenanceContractStatus = (typeof maintenanceContractStatus.enumValues)[number];
+
+export const upsellStatus = pgEnum("upsell_status", [
+  "identified", "contacted", "qualified", "proposed", "won", "lost", "on_hold",
+]);
+export type UpsellStatus = (typeof upsellStatus.enumValues)[number];
+
 export const clients = pgTable(
   "clients",
   {
@@ -136,6 +191,18 @@ export const clients = pgTable(
     phone: text("phone"),
     address: text("address"),
     pdpaConsentAt: timestamp("pdpa_consent_at", { withTimezone: true }),
+    // Slice 3H-A — Client Lifecycle foundation
+    tier: clientTier("tier").notNull().default("prospect"),
+    tierOverride: boolean("tier_override").notNull().default(false),
+    lifetimeValueCents: bigint("lifetime_value_cents", { mode: "number" }).notNull().default(0),
+    projectCount: integer("project_count").notNull().default(0),
+    referredByClientId: uuid("referred_by_client_id"),
+    referralSource: text("referral_source"),
+    referredByUserId: uuid("referred_by_user_id"),
+    responseSlaHours: integer("response_sla_hours").notNull().default(24),
+    lastEngagedAt: timestamp("last_engaged_at", { withTimezone: true }),
+    nextTouchpointDueAt: timestamp("next_touchpoint_due_at", { withTimezone: true }),
+    notesRelationship: text("notes_relationship"),
     ...timestamps,
   },
   (t) => [index("clients_firm_id_idx").on(t.firmId)]
@@ -878,6 +945,13 @@ export const FIRM_SCOPED_TABLES = [
   // Phase 3F-A (file UX foundation)
   "document_folders",
   "document_versions",
+  // Phase 3H-A (client lifecycle foundation)
+  "client_touchpoints",
+  "dlp_records",
+  "defects",
+  "maintenance_contracts",
+  "maintenance_visits",
+  "upsell_opportunities",
 ] as const;
 
 /** Firm-scoped but composite-PK — RLS policies identical, tested separately. */
@@ -893,6 +967,9 @@ export const NON_ID_FIRM_SCOPED_TABLES = [
   "vendor_concentration",
   "subcontractor_concentration",
   "ar_aging_per_client",
+  // Phase 3H-A (client lifecycle composite-PK)
+  "defect_attachments",
+  "referral_credits",
 ] as const;
 
 export const commsMessages = pgTable(
@@ -1752,4 +1829,185 @@ export const arAgingPerClient = pgTable(
     computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("arac_firm_idx").on(t.firmId)]
+);
+
+// ─── 0023_client_lifecycle (slice 3H-A) ────────────────────────────────
+
+export const clientTouchpoints = pgTable(
+  "client_touchpoints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    projectId: uuid("project_id"),
+    touchpointType: touchpointType("touchpoint_type").notNull().default("check_in"),
+    status: touchpointStatus("status").notNull().default("scheduled"),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    assignedToUserId: uuid("assigned_to_user_id"),
+    linkedCommsId: uuid("linked_comms_id"),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    skipReason: text("skip_reason"),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("client_touchpoints_due_idx").on(t.firmId, t.status, t.dueAt),
+    index("client_touchpoints_client_idx").on(t.firmId, t.clientId, t.dueAt),
+    index("client_touchpoints_assignee_idx").on(t.firmId, t.assignedToUserId, t.status),
+  ]
+);
+
+export const dlpRecords = pgTable(
+  "dlp_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    status: dlpStatus("status").notNull().default("active"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    durationMonths: integer("duration_months").notNull().default(12),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedByUserId: uuid("closed_by_user_id"),
+    closureSummary: text("closure_summary"),
+    extensionReason: text("extension_reason"),
+    waiverReason: text("waiver_reason"),
+    ...timestamps,
+  },
+  (t) => [index("dlp_records_status_idx").on(t.firmId, t.status, t.endDate)]
+);
+
+export const defects = pgTable(
+  "defects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    dlpId: uuid("dlp_id"),
+    status: defectStatus("status").notNull().default("reported"),
+    severity: defectSeverity("severity").notNull().default("minor"),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    location: text("location"),
+    raisedByUserId: uuid("raised_by_user_id"),
+    raisedByParty: text("raised_by_party").notNull().default("firm"),
+    raisedAt: timestamp("raised_at", { withTimezone: true }).notNull().defaultNow(),
+    assignedSubcontractorId: uuid("assigned_subcontractor_id"),
+    assignedUserId: uuid("assigned_user_id"),
+    scheduledFixDate: date("scheduled_fix_date"),
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedByUserId: uuid("closed_by_user_id"),
+    fixSummary: text("fix_summary"),
+    fixCostCents: bigint("fix_cost_cents", { mode: "number" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("defects_project_idx").on(t.firmId, t.projectId, t.status),
+    index("defects_dlp_idx").on(t.firmId, t.dlpId, t.status),
+    index("defects_status_idx").on(t.firmId, t.status, t.raisedAt),
+  ]
+);
+
+export const defectAttachments = pgTable(
+  "defect_attachments",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    defectId: uuid("defect_id").notNull(),
+    documentId: uuid("document_id").notNull(),
+    attachedAt: timestamp("attached_at", { withTimezone: true }).notNull().defaultNow(),
+    attachedByUserId: uuid("attached_by_user_id"),
+    caption: text("caption"),
+  },
+  (t) => [index("defect_attachments_defect_idx").on(t.firmId, t.defectId)]
+);
+
+export const maintenanceContracts = pgTable(
+  "maintenance_contracts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    projectId: uuid("project_id"),
+    status: maintenanceContractStatus("status").notNull().default("draft"),
+    serviceType: maintenanceServiceType("service_type").notNull().default("general"),
+    frequency: maintenanceFrequency("frequency").notNull().default("annual"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    annualValueCents: bigint("annual_value_cents", { mode: "number" }).notNull().default(0),
+    visitValueCents: bigint("visit_value_cents", { mode: "number" }).notNull().default(0),
+    notes: text("notes"),
+    parentContractId: uuid("parent_contract_id"),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("maintenance_contracts_client_idx").on(t.firmId, t.clientId, t.status),
+    index("maintenance_contracts_status_idx").on(t.firmId, t.status, t.endDate),
+  ]
+);
+
+export const maintenanceVisits = pgTable(
+  "maintenance_visits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    contractId: uuid("contract_id").notNull(),
+    scheduledDate: date("scheduled_date").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedByUserId: uuid("completed_by_user_id"),
+    subcontractorId: uuid("subcontractor_id"),
+    visitStatus: text("visit_status").notNull().default("scheduled"),
+    notes: text("notes"),
+    invoiceId: uuid("invoice_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("maintenance_visits_contract_idx").on(t.firmId, t.contractId, t.scheduledDate),
+    index("maintenance_visits_schedule_idx").on(t.firmId, t.visitStatus, t.scheduledDate),
+  ]
+);
+
+export const upsellOpportunities = pgTable(
+  "upsell_opportunities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    status: upsellStatus("status").notNull().default("identified"),
+    source: text("source").notNull().default("manual"),
+    title: text("title").notNull(),
+    description: text("description"),
+    estimatedValueCents: bigint("estimated_value_cents", { mode: "number" }),
+    finalRevenueCents: bigint("final_revenue_cents", { mode: "number" }),
+    lossReason: text("loss_reason"),
+    assignedToUserId: uuid("assigned_to_user_id"),
+    linkedLeadId: uuid("linked_lead_id"),
+    createdByUserId: uuid("created_by_user_id"),
+    identifiedAt: timestamp("identified_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("upsell_opportunities_status_idx").on(t.firmId, t.status, t.identifiedAt),
+    index("upsell_opportunities_client_idx").on(t.firmId, t.clientId),
+  ]
+);
+
+export const referralCredits = pgTable(
+  "referral_credits",
+  {
+    firmId: uuid("firm_id").notNull().references(() => firms.id, { onDelete: "cascade" }),
+    introducingClientId: uuid("introducing_client_id").notNull(),
+    referredClientId: uuid("referred_client_id").notNull(),
+    attributedUserId: uuid("attributed_user_id"),
+    referredProjectCount: integer("referred_project_count").notNull().default(0),
+    referredLifetimeValueCents: bigint("referred_lifetime_value_cents", { mode: "number" }).notNull().default(0),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("referral_credits_introducer_idx").on(t.firmId, t.introducingClientId)]
 );

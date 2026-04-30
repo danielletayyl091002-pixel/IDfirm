@@ -1008,6 +1008,10 @@ async function main() {
   await seedFileUxDemo(FIRM_A);
   await seedFileUxDemo(FIRM_B);
 
+  console.log("seeding client lifecycle placeholders (3H-A.1)...");
+  await seedClientLifecyclePlaceholders(FIRM_A);
+  await seedClientLifecyclePlaceholders(FIRM_B);
+
   console.log("seeding financial-intelligence demo data...");
   await seedFinancialIntelligenceDemo(FIRM_A);
   await seedFinancialIntelligenceDemo(FIRM_B);
@@ -1265,6 +1269,131 @@ async function seedFileUxDemo(firmId: string) {
           }
         }
       }
+    }
+  });
+}
+
+// ─── 3H-A.1: client-lifecycle placeholder seed ─────────────────────────
+//
+// Placeholder rows so RLS isolation tests pass on the foundation commit.
+// Slice 3H-A.2+ will replace these with realistic lifecycle seed data.
+async function seedClientLifecyclePlaceholders(firmId: string) {
+  await client.begin(async (tx) => {
+    await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+
+    const [project] = await tx<{ id: string }[]>`
+      SELECT id FROM projects WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 1
+    `;
+    const clients = await tx<{ id: string }[]>`
+      SELECT id FROM clients WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 2
+    `;
+    if (!project || clients.length === 0) return;
+    const client1 = clients[0]!;
+    const client2 = clients[1];
+
+    const [doc] = await tx<{ id: string }[]>`
+      SELECT id FROM documents WHERE firm_id = ${firmId} ORDER BY created_at ASC LIMIT 1
+    `;
+
+    // 1) dlp_records — UNIQUE (firm_id, project_id) → ON CONFLICT DO NOTHING
+    await tx`
+      INSERT INTO dlp_records (firm_id, project_id, client_id, status,
+                               start_date, end_date, duration_months)
+      VALUES (${firmId}, ${project.id}, ${client1.id}, 'active',
+              (now() - interval '1 day')::date,
+              (now() + interval '365 days')::date, 12)
+      ON CONFLICT (firm_id, project_id) DO NOTHING
+    `;
+    const [dlp] = await tx<{ id: string }[]>`
+      SELECT id FROM dlp_records WHERE firm_id = ${firmId} AND project_id = ${project.id} LIMIT 1
+    `;
+
+    // 2) defects — guard by title
+    await tx`
+      INSERT INTO defects (firm_id, project_id, dlp_id, title, description,
+                           severity, status, raised_by_party)
+      SELECT ${firmId}, ${project.id}, ${dlp ? dlp.id : null}, 'Placeholder defect',
+             'Seeded for RLS test', 'cosmetic', 'reported', 'firm'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM defects WHERE firm_id = ${firmId}
+           AND project_id = ${project.id} AND title = 'Placeholder defect'
+       )
+    `;
+    const [defect] = await tx<{ id: string }[]>`
+      SELECT id FROM defects WHERE firm_id = ${firmId}
+        AND project_id = ${project.id} AND title = 'Placeholder defect' LIMIT 1
+    `;
+
+    // 3) defect_attachments — composite PK (firm_id, defect_id, document_id)
+    if (defect && doc) {
+      await tx`
+        INSERT INTO defect_attachments (firm_id, defect_id, document_id, caption)
+        VALUES (${firmId}, ${defect.id}, ${doc.id}, 'Placeholder attachment')
+        ON CONFLICT (firm_id, defect_id, document_id) DO NOTHING
+      `;
+    }
+
+    // 4) client_touchpoints — guard by title + client
+    await tx`
+      INSERT INTO client_touchpoints (firm_id, client_id, touchpoint_type, status,
+                                      due_at, title)
+      SELECT ${firmId}, ${client1.id}, 'check_in', 'scheduled',
+             now() + interval '7 days', 'Placeholder touchpoint'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM client_touchpoints WHERE firm_id = ${firmId}
+           AND client_id = ${client1.id} AND title = 'Placeholder touchpoint'
+       )
+    `;
+
+    // 5) maintenance_contracts — guard by title (notes) + client
+    await tx`
+      INSERT INTO maintenance_contracts (firm_id, client_id, status, service_type,
+                                         frequency, start_date, end_date,
+                                         annual_value_cents, visit_value_cents, notes)
+      SELECT ${firmId}, ${client1.id}, 'active', 'general', 'quarterly',
+             now()::date, (now() + interval '365 days')::date,
+             60000, 15000, 'Placeholder contract'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM maintenance_contracts WHERE firm_id = ${firmId}
+           AND client_id = ${client1.id} AND notes = 'Placeholder contract'
+       )
+    `;
+    const [contract] = await tx<{ id: string }[]>`
+      SELECT id FROM maintenance_contracts WHERE firm_id = ${firmId}
+        AND client_id = ${client1.id} AND notes = 'Placeholder contract' LIMIT 1
+    `;
+
+    // 6) maintenance_visits — guard by contract + scheduled_date
+    if (contract) {
+      await tx`
+        INSERT INTO maintenance_visits (firm_id, contract_id, scheduled_date, visit_status)
+        SELECT ${firmId}, ${contract.id}, (now() + interval '30 days')::date, 'scheduled'
+         WHERE NOT EXISTS (
+           SELECT 1 FROM maintenance_visits WHERE firm_id = ${firmId}
+             AND contract_id = ${contract.id}
+             AND scheduled_date = (now() + interval '30 days')::date
+         )
+      `;
+    }
+
+    // 7) upsell_opportunities — guard by title + client
+    await tx`
+      INSERT INTO upsell_opportunities (firm_id, client_id, status, source, title)
+      SELECT ${firmId}, ${client1.id}, 'identified', 'manual', 'Placeholder opp'
+       WHERE NOT EXISTS (
+         SELECT 1 FROM upsell_opportunities WHERE firm_id = ${firmId}
+           AND client_id = ${client1.id} AND title = 'Placeholder opp'
+       )
+    `;
+
+    // 8) referral_credits — needs TWO clients per firm; skip if only 1.
+    if (client2) {
+      await tx`
+        INSERT INTO referral_credits (firm_id, introducing_client_id, referred_client_id,
+                                      referred_project_count, referred_lifetime_value_cents)
+        VALUES (${firmId}, ${client1.id}, ${client2.id}, 0, 0)
+        ON CONFLICT (firm_id, introducing_client_id, referred_client_id) DO NOTHING
+      `;
     }
   });
 }

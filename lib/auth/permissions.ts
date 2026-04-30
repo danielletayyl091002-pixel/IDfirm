@@ -114,6 +114,22 @@ export const PERMISSIONS = {
   FINANCIALS_DESIGNER_PERFORMANCE: ["owner"],
   FINANCIALS_CASHFLOW:             ["owner", "senior_designer", "admin"],
   FINANCIALS_CONCENTRATION:        ["owner", "senior_designer", "admin"],
+
+  // ── Client lifecycle (slice 3H-A) ──────────────────────────────────
+  CLIENT_TIER_OVERRIDE:            ["owner"],
+  CLIENT_RELATIONSHIP_NOTES_VIEW:  ["owner", "senior_designer"],
+  CLIENT_RELATIONSHIP_NOTES_EDIT:  ["owner", "senior_designer"],
+  TOUCHPOINT_VIEW:                 ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  TOUCHPOINT_MANAGE:               ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin"],
+  DLP_MANAGE:                      ["owner", "senior_designer", "admin"],
+  DLP_CLOSE:                       ["owner"],
+  DEFECT_RAISE:                    ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
+  DEFECT_MANAGE:                   ["owner", "senior_designer", "admin", DESIGNER_IF_OWNER],
+  DEFECT_CLOSE:                    ["owner", "senior_designer"],
+  MAINTENANCE_CONTRACT_MANAGE:     ["owner", "senior_designer", "admin"],
+  UPSELL_VIEW:                     ["owner", "senior_designer", DESIGNER_IF_OWNER],
+  UPSELL_MANAGE:                   ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin"],
+  REFERRAL_VIEW:                   ["owner", "senior_designer", "admin"],
 } as const satisfies Record<string, readonly RoleOrMarker[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

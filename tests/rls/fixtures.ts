@@ -52,6 +52,13 @@ export const FIRM_SCOPED_TABLES = [
   // ── Slice 3F-A: File UX foundation ─────────────────────────────────
   "document_folders",
   "document_versions",
+  // ── Slice 3H-A: Client lifecycle foundation ────────────────────────
+  "client_touchpoints",
+  "dlp_records",
+  "defects",
+  "maintenance_contracts",
+  "maintenance_visits",
+  "upsell_opportunities",
 ] as const;
 
 export const NON_ID_FIRM_SCOPED_TABLES = [
@@ -59,6 +66,8 @@ export const NON_ID_FIRM_SCOPED_TABLES = [
   // ── Slice 3G Part B: Financial intelligence snapshots (composite PK) ─
   "project_financial_metrics", "cashflow_forecasts",
   "vendor_concentration", "subcontractor_concentration", "ar_aging_per_client",
+  // ── Slice 3H-A: Client lifecycle composite-PK ────────────────────
+  "defect_attachments", "referral_credits",
 ] as const;
 
 /** Tables with bespoke policies — asserted separately in the test. */
