@@ -13,6 +13,7 @@ import { countExpiringComplianceForFirm } from "@/lib/db/queries/subcontractors"
 import { listProjectsRequiringSubs } from "@/lib/db/queries/subcontractor-assignments";
 import { countActiveDisputes } from "@/lib/db/queries/disputes-attention";
 import { countSafetyAttention } from "@/lib/db/queries/workplace-incidents-attention";
+import { listVIPAttention } from "@/lib/db/queries/client-lifecycle";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { hasPermission } from "@/lib/auth/permissions";
 import { db } from "@/lib/db/client";
@@ -36,7 +37,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const [
     overdue, today, pendingApprovals, permitsNeedingAttention,
     subsExpiringCompliance, subsUnassigned,
-    activeDisputes, safetyAttention,
+    activeDisputes, safetyAttention, vipAttentionItems,
   ] = await Promise.all([
     countMyOverdue(session.firmId, session.userId),
     countMyToday(session.firmId, session.userId),
@@ -57,6 +58,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
       : Promise.resolve(0),
     hasPermission(currentUser, "INCIDENT_REPORT")
       ? countSafetyAttention(session.firmId)
+      : Promise.resolve(0),
+    hasPermission(currentUser, "CLIENT_VIEW_ALL")
+      ? listVIPAttention(session.firmId, { limit: 50 }).then((rows) => rows.length).catch(() => 0)
       : Promise.resolve(0),
   ]);
   const subsBadgeCount = subsExpiringCompliance + subsUnassigned;
@@ -80,6 +84,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
       : undefined,
     disputes: activeDisputes > 0 ? { count: activeDisputes, tone: "red" } : undefined,
     safety: safetyAttention > 0 ? { count: safetyAttention, tone: "red" } : undefined,
+    clientPipeline: vipAttentionItems > 0
+      ? { count: vipAttentionItems, tone: "emerald" as const }
+      : undefined,
   };
   // Silence imports whose use depends on feature flags.
   void sessionWithRole;

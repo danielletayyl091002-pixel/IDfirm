@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Users2, Sparkles } from "lucide-react";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { listClients } from "@/lib/db/queries/clients";
+import { listVIPAttention } from "@/lib/db/queries/client-lifecycle";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
@@ -10,21 +11,44 @@ import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard } from "@/components/layout/content-card";
 import { centsToSgd } from "@/lib/utils";
 import { TierPill } from "./_parts/tier-pill";
+import { TierFilter, SortToggle } from "./_parts/tier-filter";
+import { VIPAttentionCallout } from "./_parts/vip-attention";
+
+const TIER_RANK: Record<string, number> = { vip: 0, standard: 1, one_off: 2, prospect: 3 };
 
 export default async function ClientsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; has_active?: string; upsell?: string }>;
+  searchParams: Promise<{ q?: string; has_active?: string; upsell?: string; tier?: string; sort?: string }>;
 }) {
   const s = await getDevSession();
   if (!s) redirect("/login");
   const sp = await searchParams;
-  const rows = await listClients(s.firmId, {
-    search: sp.q?.trim() || undefined,
-    hasActive: sp.has_active === "1",
-    upsell: sp.upsell === "1",
+  const tierFilter = (sp.tier ?? "").trim().toLowerCase();
+  const validTier = ["vip", "standard", "one_off", "prospect"].includes(tierFilter) ? tierFilter : "";
+  const sortKey = sp.sort === "lifetime" ? "lifetime" : "tier";
+
+  const [rows, vipAttention] = await Promise.all([
+    listClients(s.firmId, {
+      search: sp.q?.trim() || undefined,
+      hasActive: sp.has_active === "1",
+      upsell: sp.upsell === "1",
+    }),
+    listVIPAttention(s.firmId, { limit: 50 }),
+  ]);
+
+  const filtered = validTier ? rows.filter((r) => r.tier === validTier) : rows;
+  const sorted = [...filtered].sort((a, b) => {
+    if (sortKey === "tier") {
+      const ra = TIER_RANK[a.tier] ?? 9;
+      const rb = TIER_RANK[b.tier] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return b.lifetimeValueCents - a.lifetimeValueCents;
+    }
+    return b.lifetimeValueCents - a.lifetimeValueCents;
   });
-  const searched = Boolean(sp.q?.trim() || sp.has_active === "1" || sp.upsell === "1");
+
+  const searched = Boolean(sp.q?.trim() || sp.has_active === "1" || sp.upsell === "1" || validTier);
 
   return (
     <div>
@@ -33,14 +57,36 @@ export default async function ClientsPage({
         subtitle="Every client — lifetime value, active projects, and re-engagement signals."
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <VIPAttentionCallout
+        rows={vipAttention.slice(0, 5)}
+        total={vipAttention.length}
+        viewAllHref="/dashboard/clients-pipeline"
+      />
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput placeholder="Search name, email, phone…" className="w-80" />
         <FilterLink label="All" active={!sp.has_active && !sp.upsell} href="/dashboard/clients" />
         <FilterLink label="Has active project" active={sp.has_active === "1"} href="/dashboard/clients?has_active=1" />
         <FilterLink label="Upsell candidate" active={sp.upsell === "1"} href="/dashboard/clients?upsell=1" icon="sparkle" />
       </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <TierFilter
+          current={validTier}
+          search={sp.q}
+          hasActive={sp.has_active}
+          upsell={sp.upsell}
+          sort={sortKey === "tier" ? undefined : sortKey}
+        />
+        <SortToggle
+          current={sortKey}
+          search={sp.q}
+          hasActive={sp.has_active}
+          upsell={sp.upsell}
+          tier={validTier}
+        />
+      </div>
 
-      {rows.length === 0 ? (
+      {sorted.length === 0 ? (
         <ContentCard>
           <EmptyState
             icon={Users2}
@@ -65,7 +111,7 @@ export default async function ClientsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((r) => (
+              {sorted.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>
                     <span className="inline-flex items-center gap-2">

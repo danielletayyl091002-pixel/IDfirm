@@ -20,6 +20,9 @@ import { DisputesAttentionSection, type DisputesAttentionData } from "./_section
 import { WorkPermitsAttentionSection, type WorkPermitsAttentionData } from "./_sections/work-permits-attention";
 import { SafetyAttentionSection, type SafetyAttentionData } from "./_sections/safety-attention";
 import { FinancialAlertsSection, loadFinancialAlerts } from "./_sections/financial-alerts";
+import { ClientAttentionSection } from "./_sections/client-attention";
+import { DLPActivitySection } from "./_sections/dlp-activity";
+import { MaintenanceUpsellSection } from "./_sections/maintenance-upsell";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
 import { getExpiring } from "@/lib/db/queries/subcontractor-compliance";
@@ -179,6 +182,9 @@ export default async function TodayPage() {
       {view.firmMetrics && (s.role === "owner" || s.role === "senior_designer") && (
         <FirmSignalsSection metrics={view.firmMetrics} />
       )}
+      {view.clientAttention && <ClientAttentionSection data={view.clientAttention} />}
+      {view.dlpActivity && <DLPActivitySection data={view.dlpActivity} />}
+      {view.maintenanceUpsell && <MaintenanceUpsellSection data={view.maintenanceUpsell} />}
       <ActivitySection rows={view.recentActivity} />
     </div>
   );

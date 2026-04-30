@@ -13,6 +13,10 @@ import {
   listMyActiveProjectsWithMetrics, getActiveQuotesSummary, listRecentActivity,
   listRecentUploads,
 } from "./today-view-queries";
+import {
+  loadClientAttention, loadDLPActivity, loadMaintenanceUpsell,
+  type ClientAttentionItem, type TouchpointItem, type DLPItem, type VisitItem,
+} from "./today-view-client-lifecycle";
 
 /**
  * Today View — the personalized action inbox served to /dashboard/today.
@@ -81,6 +85,19 @@ export type TodayView = {
   };
   personalMetrics?: PersonalMetricsSection;
   firmMetrics?: FirmMetricsSection;
+  clientAttention?: {
+    vipsStale: { count: number; items: ClientAttentionItem[] };
+    touchpointsThisWeek: { count: number; items: TouchpointItem[] };
+    recentDefects: { count: number; bySeverity: Record<string, number> };
+  };
+  dlpActivity?: {
+    dlpsExpiring: { count: number; items: DLPItem[] };
+    defectsAwaitingClosure: { count: number };
+  };
+  maintenanceUpsell?: {
+    visitsThisWeek: { count: number; items: VisitItem[] };
+    upsellsPastDue: { count: number };
+  };
 };
 
 function todayISO(): string {
@@ -118,6 +135,10 @@ export async function getTodayViewForUser(
     const visibleIds = visibleProjects.map((p) => p.id);
     const nameByProjectId = new Map(visibleProjects.map((p) => [p.id, p.name]));
 
+    const wantsClientAttention = role === "owner" || role === "senior_designer" || role === "designer";
+    const wantsDlp = role === "owner" || role === "senior_designer" || role === "admin";
+    const wantsMaint = role === "owner" || role === "senior_designer" || role === "admin";
+
     const [
       pendingApprovalsRaw,
       overdueRaw, todayRaw,
@@ -127,6 +148,7 @@ export async function getTodayViewForUser(
       recentActivityRaw,
       recentUploadsRaw,
       personalMetrics, firmMetrics,
+      clientAttention, dlpActivity, maintenanceUpsell,
     ] = await Promise.all([
       listPendingApprovalsForRole(tx, role),
       listOverdueTasks(tx, userId, today),
@@ -153,6 +175,11 @@ export async function getTodayViewForUser(
         : role === "admin"
           ? getAdminMetricsSections(tx)
           : Promise.resolve(null),
+      wantsClientAttention
+        ? loadClientAttention(firmId, role === "designer" ? { ownProjectsForUserId: userId } : {})
+        : Promise.resolve(null),
+      wantsDlp ? loadDLPActivity(firmId) : Promise.resolve(null),
+      wantsMaint ? loadMaintenanceUpsell(firmId) : Promise.resolve(null),
     ]);
 
     // Resolve project names for task entity titles.
@@ -220,6 +247,9 @@ export async function getTodayViewForUser(
       recentUploads: recentUploadsRaw,
       personalMetrics: personalMetricsOut,
       firmMetrics: firmMetrics ?? undefined,
+      clientAttention: clientAttention ?? undefined,
+      dlpActivity: dlpActivity ?? undefined,
+      maintenanceUpsell: maintenanceUpsell ?? undefined,
     };
   });
 }

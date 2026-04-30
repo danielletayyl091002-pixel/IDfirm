@@ -29,7 +29,8 @@
     "verify:client-lifecycle:tier-touchpoints": "tsx scripts/verify-client-lifecycle-tier-touchpoints.ts",
     "verify:client-lifecycle:dlp-defects": "tsx scripts/verify-client-lifecycle-dlp-defects.ts",
     "verify:client-lifecycle:maintenance-upsell-referrals": "tsx scripts/verify-client-lifecycle-maintenance-upsell-referrals.ts",
-    "verify:client-lifecycle": "pnpm verify:client-lifecycle:tier-touchpoints && pnpm verify:client-lifecycle:dlp-defects && pnpm verify:client-lifecycle:maintenance-upsell-referrals"
+    "verify:client-lifecycle": "pnpm verify:client-lifecycle:tier-touchpoints && pnpm verify:client-lifecycle:dlp-defects && pnpm verify:client-lifecycle:maintenance-upsell-referrals",
+    "verify:client-lifecycle:ui": "tsx scripts/verify-client-lifecycle-ui.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

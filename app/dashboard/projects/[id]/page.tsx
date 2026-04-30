@@ -22,15 +22,24 @@ import { TasksTab } from "./tabs/tasks";
 import { ActivityTab } from "./tabs/activity";
 import { JobCostingTab } from "./tabs/job-costing";
 import { DocumentsTab } from "./tabs/documents";
+import { DLPDefectsTab } from "./tabs/dlp-defects";
+import { TouchpointsTab } from "./tabs/touchpoints";
+import { MaintenanceTab } from "./tabs/maintenance";
 
 const ALL_TABS: ProjectTabKey[] = [
   "overview","milestones","permits","subcontractors","disputes",
-  "linked","documents","job-costing","daily-logs","notes","tasks","activity",
+  "linked","documents","job-costing","daily-logs",
+  "dlp-defects","touchpoints","maintenance",
+  "notes","tasks","activity",
 ];
 const TAB_LABELS: Record<ProjectTabKey, string> = {
   overview: "Overview", milestones: "Milestones", permits: "Permits", subcontractors: "Subcontractors",
   disputes: "Disputes", linked: "Linked", documents: "Documents", "job-costing": "Job costing",
-  "daily-logs": "Daily logs", notes: "Notes", tasks: "Tasks", activity: "Activity",
+  "daily-logs": "Daily logs",
+  "dlp-defects": "DLP & defects",
+  touchpoints: "Touchpoints",
+  maintenance: "Maintenance",
+  notes: "Notes", tasks: "Tasks", activity: "Activity",
 };
 
 export default async function ProjectDetailPage({
@@ -61,11 +70,17 @@ export default async function ProjectDetailPage({
   const canViewJobCosting = can("FINANCIALS_FULL_ACCESS")
     || can("FINANCIALS_OWN_PROJECTS", { ownerId: project.ownerUserId ?? undefined });
   const canManageFolders = can("DOCUMENT_FOLDER_MANAGE");
+  const canViewDlpDefects = can("DLP_MANAGE") || can("DEFECT_MANAGE") || can("DEFECT_RAISE");
+  const canViewTouchpoints = can("TOUCHPOINT_VIEW") || can("TOUCHPOINT_MANAGE");
+  const canViewMaintenance = can("MAINTENANCE_CONTRACT_MANAGE");
   const tabPerms: Record<ProjectTabKey, boolean> = {
     overview: true, milestones: true, linked: true, documents: true, "daily-logs": true,
     notes: true, tasks: true, activity: true,
     permits: canViewPermits, subcontractors: canViewSubs, disputes: canViewDisputes,
     "job-costing": canViewJobCosting,
+    "dlp-defects": canViewDlpDefects,
+    touchpoints: canViewTouchpoints,
+    maintenance: canViewMaintenance,
   };
   const visibleTabs = ALL_TABS.filter((k) => tabPerms[k]).map((k) => ({ key: k, label: TAB_LABELS[k] }));
   const requested = (ALL_TABS as string[]).includes(tabParam ?? "") ? (tabParam as ProjectTabKey) : "overview";
@@ -103,6 +118,22 @@ export default async function ProjectDetailPage({
       {activeTab === "documents" && <DocumentsTab firmId={s.firmId} projectId={id} canManageFolders={canManageFolders} folderId={folderIdParam ?? null} />}
       {activeTab === "job-costing" && canViewJobCosting && <JobCostingTab firmId={s.firmId} projectId={id} />}
       {activeTab === "daily-logs" && <DailyLogsTab firmId={s.firmId} projectId={id} />}
+      {activeTab === "dlp-defects" && canViewDlpDefects && (
+        <DLPDefectsTab
+          firmId={s.firmId}
+          projectId={id}
+          projectName={project.name}
+          canCloseDLP={can("DLP_CLOSE")}
+          canCloseDefect={can("DEFECT_CLOSE")}
+          canUpdateStatus={can("DEFECT_MANAGE")}
+        />
+      )}
+      {activeTab === "touchpoints" && canViewTouchpoints && (
+        <TouchpointsTab firmId={s.firmId} projectId={id} clientId={project.clientId} canManage={can("TOUCHPOINT_MANAGE")} />
+      )}
+      {activeTab === "maintenance" && canViewMaintenance && (
+        <MaintenanceTab firmId={s.firmId} projectId={id} clientId={project.clientId} canManage={can("MAINTENANCE_CONTRACT_MANAGE")} />
+      )}
       {activeTab === "notes" && <NotesTab firmId={s.firmId} projectId={id} currentUserId={s.userId} />}
       {activeTab === "tasks" && <TasksTab firmId={s.firmId} projectId={id} />}
       {activeTab === "activity" && <ActivityTab events={events} />}

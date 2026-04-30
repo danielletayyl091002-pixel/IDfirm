@@ -23,6 +23,9 @@ export type ProjectTabKey =
   | "documents"
   | "job-costing"
   | "daily-logs"
+  | "dlp-defects"
+  | "touchpoints"
+  | "maintenance"
   | "notes"
   | "tasks"
   | "activity";

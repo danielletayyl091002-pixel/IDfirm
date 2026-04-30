@@ -219,5 +219,81 @@ export async function refreshAllClientMetrics(firmId: string): Promise<{ refresh
   });
 }
 
+/**
+ * VIP attention queue: VIP clients with one of:
+ *   - last_engaged_at older than `staleDays` (default 14) OR null,
+ *   - open defects on any of their projects,
+ *   - upcoming touchpoint due within `withinDays` (default 7).
+ * Pure aggregation over existing tables. Limit defaults to 50.
+ */
+export async function listVIPAttention(
+  firmId: string, opts: { staleDays?: number; withinDays?: number; limit?: number } = {},
+): Promise<Array<{
+  clientId: string; name: string; tier: ClientTier;
+  lifetimeValueCents: number;
+  lastEngagedAt: string | null;
+  daysSinceEngaged: number | null;
+  nextTouchpointDueAt: string | null;
+  openDefectCount: number;
+  reasons: string[];
+}>> {
+  const staleDays = opts.staleDays ?? 14;
+  const withinDays = opts.withinDays ?? 7;
+  const limit = opts.limit ?? 50;
+  return withFirm(firmId, async (tx) => {
+    const rows = await tx.execute<{
+      client_id: string; name: string; tier: string;
+      lifetime_value_cents: number;
+      last_engaged_at: string | null; next_touchpoint_due_at: string | null;
+      open_defect_count: number;
+    }>(dsql`
+      SELECT c.id::text AS client_id, c.name, c.tier::text,
+             c.lifetime_value_cents,
+             c.last_engaged_at::text AS last_engaged_at,
+             c.next_touchpoint_due_at::text AS next_touchpoint_due_at,
+             COALESCE((
+               SELECT COUNT(*)::int FROM defects d
+                JOIN projects p ON p.id = d.project_id
+                WHERE p.firm_id = ${firmId} AND p.client_id = c.id
+                  AND d.status NOT IN ('closed')
+             ), 0) AS open_defect_count
+        FROM clients c
+       WHERE c.firm_id = ${firmId}
+         AND c.tier = 'vip'
+       ORDER BY c.lifetime_value_cents DESC
+       LIMIT ${limit * 3}
+    `);
+    const now = Date.now();
+    const horizon = now + withinDays * 86400000;
+    const out: Array<ReturnType<typeof toRow>> = [];
+    function toRow(r: typeof rows[number]) {
+      const last = r.last_engaged_at ? new Date(r.last_engaged_at) : null;
+      const daysSince = last ? Math.floor((now - last.getTime()) / 86400000) : null;
+      const next = r.next_touchpoint_due_at ? new Date(r.next_touchpoint_due_at).getTime() : null;
+      const reasons: string[] = [];
+      if (daysSince === null || daysSince > staleDays) reasons.push("stale");
+      if (Number(r.open_defect_count) > 0) reasons.push("open_defects");
+      if (next !== null && next >= now && next <= horizon) reasons.push("touchpoint_due");
+      return {
+        clientId: r.client_id,
+        name: r.name,
+        tier: r.tier as ClientTier,
+        lifetimeValueCents: Number(r.lifetime_value_cents ?? 0),
+        lastEngagedAt: r.last_engaged_at,
+        daysSinceEngaged: daysSince,
+        nextTouchpointDueAt: r.next_touchpoint_due_at,
+        openDefectCount: Number(r.open_defect_count ?? 0),
+        reasons,
+      };
+    }
+    for (const r of rows as unknown as typeof rows[number][]) {
+      const row = toRow(r);
+      if (row.reasons.length > 0) out.push(row);
+      if (out.length >= limit) break;
+    }
+    return out;
+  });
+}
+
 // Touch unused enum import so consumer compatibility is preserved.
 void [{} as DefectStatus];

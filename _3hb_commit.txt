@@ -1,0 +1,24 @@
+feat: client lifecycle UI surface — tier filter, VIP attention, client detail tabs (touchpoints, DLP, maintenance, upsell, referrals), pipeline dashboard, project tabs, today sections (slice 3H-B)
+
+- /dashboard/clients: tier filter dropdown, VIP attention callout
+  (last_engaged >14d OR open defects OR upcoming touchpoint), default
+  sort VIP-first then lifetime-value-desc.
+- /dashboard/clients/[id] refactored to tabbed router with 5 new tabs:
+  Touchpoints, DLP & Defects, Maintenance, Upsell, Referrals; existing
+  Overview/Projects/Comms/Notes/Tasks/Activity preserved. Tier
+  override toggle on Overview (gated CLIENT_TIER_OVERRIDE).
+- /dashboard/clients-pipeline NEW: VIP attention queue, touchpoints
+  this week, open defects by severity, DLPs expiring within 30 days,
+  maintenance visits this week, upsell pipeline kanban. Owner/senior/
+  admin only.
+- /dashboard/projects/[id] +3 tabs: DLP & Defects, Touchpoints,
+  Maintenance. Overview enhanced with client tier badge + DLP
+  countdown when applicable.
+- Today view +3 sections: CLIENT ATTENTION (designer-scoped),
+  DLP ACTIVITY (owner+senior+admin), MAINTENANCE & UPSELL
+  (owner+senior+admin).
+- Sidebar: Client Pipeline entry in INSIGHTS with VIP attention badge.
+
+Phase 3 closed.
+
+Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>

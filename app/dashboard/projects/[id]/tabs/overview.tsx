@@ -1,4 +1,5 @@
-import { Clock, Target, Wallet, CheckCircle2, AlertTriangle } from "lucide-react";
+import Link from "next/link";
+import { Clock, Target, Wallet, CheckCircle2, AlertTriangle, Shield } from "lucide-react";
 import { ContentCard, ContentCardHeader, ContentCardBody } from "@/components/layout/content-card";
 import { StatCard } from "@/components/layout/stat-card";
 import { centsToSgd } from "@/lib/utils";
@@ -12,11 +13,14 @@ import {
 import type { PropertyCategory, HdbSubtype, HdbRoomType, TenureType } from "@/lib/db/schema";
 import { getByProject as getDepositByProject, listSchedule as listDepositSchedule } from "@/lib/db/queries/deposit-protection";
 import { db } from "@/lib/db/client";
-import { firms } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { firms, clients } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { getDLPForProject } from "@/lib/clients/dlp";
+import { TierPill } from "@/app/dashboard/clients/_parts/tier-pill";
 
 type Project = {
   id: string;
+  clientId: string;
   currentPhase: string;
   status: "active" | "on_hold" | "completed" | "cancelled";
   startDate: string | null;
@@ -73,6 +77,16 @@ export async function OverviewTab(props: {
   const depositProtection = showDeposit ? await getDepositByProject(firmId, projectId) : null;
   const depositSchedule = depositProtection ? await listDepositSchedule(firmId, depositProtection.id) : [];
 
+  // Client tier + DLP countdown.
+  const [clientRow] = project.clientId
+    ? await db.select({ id: clients.id, name: clients.name, tier: clients.tier })
+        .from(clients).where(and(eq(clients.firmId, firmId), eq(clients.id, project.clientId)))
+    : [];
+  const dlp = await getDLPForProject(firmId, projectId);
+  const dlpDaysRemaining = dlp ? Math.round((new Date(dlp.endDate + "T00:00:00Z").getTime() - Date.now()) / 86400000) : null;
+  const handoverPhases: ProjectPhase[] = ["handover", "defect_liability", "closed"];
+  const showDlpCard = dlp && handoverPhases.includes(project.currentPhase as ProjectPhase);
+
   return (
     <div className="space-y-6">
       <ContentCard>
@@ -94,6 +108,55 @@ export async function OverviewTab(props: {
           <PhaseStrip current={project.currentPhase as ProjectPhase} />
         </ContentCardBody>
       </ContentCard>
+
+      {(clientRow || showDlpCard) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {clientRow && (
+            <ContentCard>
+              <ContentCardBody>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Client</div>
+                    <div className="mt-0.5 inline-flex items-center gap-2">
+                      <Link href={`/dashboard/clients/${clientRow.id}` as never} className="text-sm font-medium text-primary hover:underline">
+                        {clientRow.name}
+                      </Link>
+                      <TierPill tier={clientRow.tier} />
+                    </div>
+                  </div>
+                </div>
+              </ContentCardBody>
+            </ContentCard>
+          )}
+          {showDlpCard && dlp && (
+            <ContentCard>
+              <ContentCardBody>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      <Shield className="h-3.5 w-3.5" /> DLP
+                    </div>
+                    <div className="mt-0.5 text-sm">
+                      {dlp.status === "closed"
+                        ? <span className="text-muted-foreground">Closed</span>
+                        : dlpDaysRemaining != null && dlpDaysRemaining >= 0
+                          ? <>DLP active for <b>{dlpDaysRemaining}</b> more day{dlpDaysRemaining === 1 ? "" : "s"}</>
+                          : <span className="text-destructive">Expired</span>}
+                    </div>
+                    <div className="text-xs text-muted-foreground tabular-nums">{dlp.startDate} → {dlp.endDate}</div>
+                  </div>
+                  <Link
+                    href={`/dashboard/projects/${project.id}?tab=dlp-defects` as never}
+                    className="rounded-md border px-3 py-1.5 text-xs hover:bg-muted"
+                  >
+                    DLP & defects →
+                  </Link>
+                </div>
+              </ContentCardBody>
+            </ContentCard>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <StatCard label="Days active" value={daysActive ?? "—"} icon={Clock} hint={project.startDate ?? "No start date set"} />
