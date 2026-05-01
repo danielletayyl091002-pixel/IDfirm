@@ -1,11 +1,13 @@
 import type { IncidentSeverity, IncidentStatus } from "@/lib/db/schema";
+import { StatusPill as UiStatusPill } from "@/components/ui/status-pill";
+import type { StatusTone } from "@/lib/ui/status-tone";
 
-const SEVERITY_TONE: Record<IncidentSeverity, string> = {
-  near_miss: "bg-muted text-muted-foreground",
-  first_aid: "bg-muted text-muted-foreground",
-  minor: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-  reportable: "bg-destructive/15 text-destructive",
-  major: "bg-destructive/15 text-destructive font-semibold",
+const SEVERITY_TONE_MAP: Record<IncidentSeverity, StatusTone> = {
+  near_miss: "muted",
+  first_aid: "muted",
+  minor: "pending",
+  reportable: "destructive",
+  major: "destructive",
 };
 
 const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
@@ -18,9 +20,11 @@ const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
 
 export function SeverityPill({ severity }: { severity: IncidentSeverity }) {
   return (
-    <span className={`rounded-full px-2 py-0.5 text-xs ${SEVERITY_TONE[severity]}`}>
-      {SEVERITY_LABEL[severity]}
-    </span>
+    <UiStatusPill
+      tone={SEVERITY_TONE_MAP[severity]}
+      label={SEVERITY_LABEL[severity]}
+      className={severity === "major" ? "font-semibold" : undefined}
+    />
   );
 }
 
@@ -30,12 +34,12 @@ export function severityRowClass(severity: IncidentSeverity): string {
   return "";
 }
 
-const STATUS_TONE: Record<IncidentStatus, string> = {
-  reported: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-  under_investigation: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
-  mom_submitted: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  closed: "bg-success/15 text-success",
-  pending_action: "bg-destructive/15 text-destructive",
+const STATUS_TONE_MAP: Record<IncidentStatus, StatusTone> = {
+  reported: "pending",
+  under_investigation: "info",
+  mom_submitted: "info",
+  closed: "success",
+  pending_action: "destructive",
 };
 
 const STATUS_LABEL: Record<IncidentStatus, string> = {
@@ -47,11 +51,7 @@ const STATUS_LABEL: Record<IncidentStatus, string> = {
 };
 
 export function IncidentStatusPill({ status }: { status: IncidentStatus }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_TONE[status]}`}>
-      {STATUS_LABEL[status]}
-    </span>
-  );
+  return <UiStatusPill tone={STATUS_TONE_MAP[status]} label={STATUS_LABEL[status]} />;
 }
 
 export { SEVERITY_LABEL, STATUS_LABEL };

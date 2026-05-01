@@ -91,8 +91,8 @@ export default async function PermitsPage({
                     <TableCell>
                       <StatusPill status={r.status} />
                     </TableCell>
-                    <TableCell className="text-xs">{r.submittedAt ? new Date(r.submittedAt).toLocaleDateString() : "—"}</TableCell>
-                    <TableCell className="text-xs">{r.expiryDate ?? "—"}</TableCell>
+                    <TableCell className="font-mono text-xs">{r.submittedAt ? new Date(r.submittedAt).toLocaleDateString() : "—"}</TableCell>
+                    <TableCell className="font-mono text-xs">{r.expiryDate ?? "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

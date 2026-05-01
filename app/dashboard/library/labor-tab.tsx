@@ -16,6 +16,7 @@ import type { LaborRow } from "@/lib/validation/labor";
 import { centsToSgd } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { Trash2, Pencil, Plus, Upload, Download, Hammer } from "lucide-react";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 
 type OptimisticAction =
   | { type: "create"; row: LaborRow }
@@ -70,15 +71,15 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
-        <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
-          <Upload className="mr-1 h-4 w-4" /> Import CSV
-        </Button>
-        <Button size="sm" variant="outline" asChild>
-          <a href="/api/library/export?kind=labor"><Download className="mr-1 h-4 w-4" /> Export CSV</a>
-        </Button>
-        <Button size="sm" onClick={() => setCreating(true)}>
+        <Button size="sm" className="active:scale-[0.98] transition-transform duration-100" onClick={() => setCreating(true)}>
           <Plus className="mr-1 h-4 w-4" /> Add labor rate
         </Button>
+        <OverflowMenu
+          items={[
+            { label: "Import CSV", icon: Upload, onSelect: () => setImporting(true) },
+            { label: "Export CSV", icon: Download, href: "/api/library/export?kind=labor" },
+          ]}
+        />
       </div>
 
       <div className="rounded-2xl border bg-card shadow-sm">
@@ -122,20 +123,22 @@ export function LaborTab(props: { initialRows: LaborRow[]; nextCursor: string | 
                   <Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggleRow(r.id)} aria-label={`Select ${r.trade}`} />
                 </TableCell>
                 <TableCell className="capitalize">{r.trade}</TableCell>
-                <TableCell className="text-right">{centsToSgd(r.rateCents)}</TableCell>
+                <TableCell className="text-right font-mono tabular-nums">{centsToSgd(r.rateCents)}</TableCell>
                 <TableCell>{r.unit}</TableCell>
                 <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" aria-label="Edit labor rate" onClick={() => setEditing(r)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <ConfirmDialog
-                    trigger={<Button size="icon" variant="ghost" aria-label="Delete labor rate"><Trash2 className="h-4 w-4" /></Button>}
-                    title={`Delete ${r.trade} rate?`}
-                    description="This cannot be undone. Line items on existing quotes keep their stored copy."
-                    confirmLabel="Delete"
-                    destructive
-                    onConfirm={() => handleDelete(r.id)}
-                  />
+                  <span className="inline-flex opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                    <Button size="icon" variant="ghost" aria-label="Edit labor rate" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setEditing(r)}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <ConfirmDialog
+                      trigger={<Button size="icon" variant="ghost" aria-label="Delete labor rate" className="h-7 w-7 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>}
+                      title={`Delete ${r.trade} rate?`}
+                      description="This cannot be undone. Line items on existing quotes keep their stored copy."
+                      confirmLabel="Delete"
+                      destructive
+                      onConfirm={() => handleDelete(r.id)}
+                    />
+                  </span>
                 </TableCell>
               </TableRow>
             ))}

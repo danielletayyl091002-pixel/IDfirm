@@ -92,11 +92,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   void sessionWithRole;
 
   const sidebarFooter = (
-    <div className="space-y-2 px-2">
+    <div className="space-y-1.5 px-2">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-medium">{session.name}</div>
-          <div className="truncate text-[11px] text-muted-foreground">{session.firmName}</div>
+          <div className="truncate text-xs font-semibold">{session.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{session.firmName}</div>
         </div>
         <ThemeToggle />
       </div>
@@ -135,13 +135,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </header>
 
       <div className="flex min-h-screen md:min-h-[unset]">
-        {/* Desktop sidebar */}
-        <div className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">
+        {/* Desktop sidebar — width via CSS variable --sidebar-w (240px default).
+         * A future collapse-toggle can swap the var to e.g. 64px without touching markup. */}
+        <div className="sticky top-0 hidden h-screen shrink-0 md:block" style={{ width: "var(--sidebar-w, 240px)" }}>
           <Sidebar footer={sidebarFooter} badges={badges} role={role} />
         </div>
-        {/* Main content */}
+        {/* Main content — breathing-room padding (px-8 py-6 desktop minimum). */}
         <main className="flex-1">
-          <div className="mx-auto w-full max-w-[1400px] px-6 py-8 md:px-10 md:py-10">
+          <div className="mx-auto w-full max-w-[1400px] px-4 py-4 md:px-8 md:py-6">
             {children}
           </div>
         </main>

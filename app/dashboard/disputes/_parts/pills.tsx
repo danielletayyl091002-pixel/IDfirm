@@ -1,12 +1,14 @@
 import type { DisputeStatus, DisputeCategory } from "@/lib/db/schema";
+import { StatusPill as UiStatusPill } from "@/components/ui/status-pill";
+import type { StatusTone } from "@/lib/ui/status-tone";
 
-const STATUS_TONE: Record<DisputeStatus, string> = {
-  raised: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-  under_review: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
-  response_drafted: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  resolved_amicable: "bg-success/15 text-success",
-  escalated_to_casetrust: "bg-destructive/15 text-destructive",
-  closed: "bg-muted text-muted-foreground",
+const STATUS_TONE_MAP: Record<DisputeStatus, StatusTone> = {
+  raised: "pending",
+  under_review: "info",
+  response_drafted: "info",
+  resolved_amicable: "success",
+  escalated_to_casetrust: "destructive",
+  closed: "muted",
 };
 
 const STATUS_LABEL: Record<DisputeStatus, string> = {
@@ -19,11 +21,7 @@ const STATUS_LABEL: Record<DisputeStatus, string> = {
 };
 
 export function StatusPill({ status }: { status: DisputeStatus }) {
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_TONE[status]}`}>
-      {STATUS_LABEL[status]}
-    </span>
-  );
+  return <UiStatusPill tone={STATUS_TONE_MAP[status]} label={STATUS_LABEL[status]} />;
 }
 
 const CATEGORY_LABEL: Record<DisputeCategory, string> = {

@@ -1,19 +1,26 @@
 import type { SubcontractorStatus } from "@/lib/db/schema";
+import { StatusPill as UiStatusPill } from "@/components/ui/status-pill";
+import type { StatusTone } from "@/lib/ui/status-tone";
+
+function toneFor(status: SubcontractorStatus): StatusTone {
+  if (status === "active") return "success";
+  if (status === "blacklisted") return "destructive";
+  if (status === "pending_review") return "pending";
+  return "muted";
+}
 
 export function StatusPill({ status }: { status: SubcontractorStatus }) {
-  const tone =
-    status === "active" ? "bg-success/15 text-success" :
-    status === "blacklisted" ? "bg-destructive/15 text-destructive" :
-    status === "pending_review" ? "bg-amber-500/15 text-amber-700 dark:text-amber-400" :
-    "bg-muted text-muted-foreground";
-  return <span className={`rounded-full px-2 py-0.5 text-xs ${tone}`}>{status.replace(/_/g, " ")}</span>;
+  return <UiStatusPill tone={toneFor(status)} label={status.replace(/_/g, " ")} />;
 }
 
 export function ReliabilityPill({ bps }: { bps: number | null }) {
-  if (bps === null) return <span className="text-xs text-muted-foreground">—</span>;
-  const tone =
-    bps >= 7000 ? "bg-success/15 text-success" :
-    bps >= 4000 ? "bg-amber-500/15 text-amber-700 dark:text-amber-400" :
-    "bg-destructive/15 text-destructive";
-  return <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${tone}`}>{(bps / 100).toFixed(0)}%</span>;
+  if (bps === null) return <span className="font-mono text-xs text-muted-foreground">—</span>;
+  const tone: StatusTone = bps >= 7000 ? "success" : bps >= 4000 ? "pending" : "destructive";
+  return (
+    <UiStatusPill
+      tone={tone}
+      className="font-mono tabular-nums"
+      label={`${(bps / 100).toFixed(0)}%`}
+    />
+  );
 }

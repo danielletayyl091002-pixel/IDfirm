@@ -19,6 +19,7 @@ import { MATERIAL_CATEGORIES } from "@/lib/validation/material";
 import { centsToSgd } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
 import { Trash2, Pencil, Plus, Upload, Download, Boxes } from "lucide-react";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 
 type OptimisticAction =
   | { type: "create"; row: MaterialRow }
@@ -123,15 +124,15 @@ export function MaterialsTab(props: {
           </SelectContent>
         </Select>
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
-            <Upload className="mr-1 h-4 w-4" /> Import CSV
-          </Button>
-          <Button size="sm" variant="outline" asChild>
-            <a href="/api/library/export?kind=materials"><Download className="mr-1 h-4 w-4" /> Export CSV</a>
-          </Button>
-          <Button size="sm" onClick={() => setCreating(true)}>
+          <Button size="sm" className="bg-primary text-primary-foreground active:scale-[0.98] transition-transform duration-100" onClick={() => setCreating(true)}>
             <Plus className="mr-1 h-4 w-4" /> Add material
           </Button>
+          <OverflowMenu
+            items={[
+              { label: "Import CSV", icon: Upload, onSelect: () => setImporting(true) },
+              { label: "Export CSV", icon: Download, href: "/api/library/export?kind=materials" },
+            ]}
+          />
         </div>
       </div>
 
@@ -190,22 +191,24 @@ export function MaterialsTab(props: {
                 <TableCell className="font-mono text-xs">{r.sku ?? "—"}</TableCell>
                 <TableCell className="max-w-sm truncate">{r.description}</TableCell>
                 <TableCell>{r.unit}</TableCell>
-                <TableCell className="text-right">{centsToSgd(r.unitCostCents)}</TableCell>
-                <TableCell className="text-right">{(r.markupPctBps / 100).toFixed(2)}</TableCell>
+                <TableCell className="text-right font-mono tabular-nums">{centsToSgd(r.unitCostCents)}</TableCell>
+                <TableCell className="text-right font-mono tabular-nums">{(r.markupPctBps / 100).toFixed(2)}</TableCell>
                 <TableCell className="max-w-[160px] truncate">{r.vendor ?? "—"}</TableCell>
                 <TableCell>{r.hdbApproved ? "✓" : "—"}</TableCell>
                 <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" aria-label="Edit material" onClick={() => setEditing(r)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <ConfirmDialog
-                    trigger={<Button size="icon" variant="ghost" aria-label="Delete material"><Trash2 className="h-4 w-4" /></Button>}
-                    title={`Delete ${r.description}?`}
-                    description="This cannot be undone. Line items on existing quotes keep their stored copy."
-                    confirmLabel="Delete"
-                    destructive
-                    onConfirm={() => handleDelete(r.id)}
-                  />
+                  <span className="inline-flex opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                    <Button size="icon" variant="ghost" aria-label="Edit material" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setEditing(r)}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <ConfirmDialog
+                      trigger={<Button size="icon" variant="ghost" aria-label="Delete material" className="h-7 w-7 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>}
+                      title={`Delete ${r.description}?`}
+                      description="This cannot be undone. Line items on existing quotes keep their stored copy."
+                      confirmLabel="Delete"
+                      destructive
+                      onConfirm={() => handleDelete(r.id)}
+                    />
+                  </span>
                 </TableCell>
               </TableRow>
             ))}

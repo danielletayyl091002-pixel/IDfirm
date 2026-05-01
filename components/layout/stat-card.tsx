@@ -37,7 +37,7 @@ export function StatCard({
         <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
         {Icon && <Icon className="h-4 w-4 text-muted-foreground" />}
       </div>
-      <div className="mt-3 font-serif text-3xl font-semibold tabular-nums tracking-tight">{value}</div>
+      <div className="mt-3 font-mono text-3xl font-semibold tabular-nums tracking-tight">{value}</div>
       <div className="mt-2 flex items-center gap-2 text-xs">
         {trend && (
           <span className={cn("inline-flex items-center gap-0.5 font-medium", trendColor)}>

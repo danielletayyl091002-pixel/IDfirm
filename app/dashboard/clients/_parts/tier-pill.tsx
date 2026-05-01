@@ -1,15 +1,17 @@
 /**
- * Minimal tier badge — slice 3H-A.2.
+ * Tier badge — slice 3H-A.2; centralized via UI polish-1.
  * Lives in `_parts/` to avoid page.tsx-export rule (audit check 10).
  */
+import { StatusPill as UiStatusPill } from "@/components/ui/status-pill";
+import type { StatusTone } from "@/lib/ui/status-tone";
+
+function toneFor(tier: string): StatusTone {
+  if (tier === "vip") return "vip";
+  if (tier === "standard") return "success";
+  if (tier === "one_off") return "muted";
+  return "info";
+}
+
 export function TierPill({ tier }: { tier: string }) {
-  const tone = tier === "vip" ? "bg-accent/30 text-accent-foreground" :
-    tier === "standard" ? "bg-primary/15 text-primary" :
-    tier === "one_off" ? "bg-muted text-muted-foreground" :
-    "bg-blue-500/15 text-blue-700 dark:text-blue-300";
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${tone}`}>
-      {tier}
-    </span>
-  );
+  return <UiStatusPill tone={toneFor(tier)} label={tier} uppercase />;
 }

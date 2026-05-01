@@ -31,6 +31,9 @@
     --success-foreground: 40 30% 97%;
     --warning: 38 92% 50%;
     --warning-foreground: 140 15% 10%;
+
+    /* UI polish-1: sidebar width — CSS variable so a future collapse-toggle can swap to e.g. 64px. */
+    --sidebar-w: 240px;
   }
   .dark {
     --background: 140 10% 8%;
