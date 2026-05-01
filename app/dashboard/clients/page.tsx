@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Users2, Sparkles } from "lucide-react";
-import { getDevSession } from "@/lib/auth/dev-login";
+import { sessionWithRole } from "@/lib/auth/with-permission";
+import { hasPermission } from "@/lib/auth/permissions";
 import { listClients } from "@/lib/db/queries/clients";
 import { listVIPAttention } from "@/lib/db/queries/client-lifecycle";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -13,6 +14,7 @@ import { centsToSgd } from "@/lib/utils";
 import { TierPill } from "./_parts/tier-pill";
 import { TierFilter, SortToggle } from "./_parts/tier-filter";
 import { VIPAttentionCallout } from "./_parts/vip-attention";
+import { AddClientDialog } from "./_parts/add-client-dialog";
 
 const TIER_RANK: Record<string, number> = { vip: 0, standard: 1, one_off: 2, prospect: 3 };
 
@@ -21,8 +23,10 @@ export default async function ClientsPage({
 }: {
   searchParams: Promise<{ q?: string; has_active?: string; upsell?: string; tier?: string; sort?: string }>;
 }) {
-  const s = await getDevSession();
+  const s = await sessionWithRole().catch(() => null);
   if (!s) redirect("/login");
+  const canCreate = hasPermission(s, "CLIENT_CREATE");
+  const canEditRelationshipNotes = hasPermission(s, "CLIENT_RELATIONSHIP_NOTES_EDIT");
   const sp = await searchParams;
   const tierFilter = (sp.tier ?? "").trim().toLowerCase();
   const validTier = ["vip", "standard", "one_off", "prospect"].includes(tierFilter) ? tierFilter : "";
@@ -55,6 +59,12 @@ export default async function ClientsPage({
       <PageHeader
         title="Clients"
         subtitle="Every client — lifetime value, active projects, and re-engagement signals."
+        actions={canCreate && (
+          <AddClientDialog
+            existingClients={rows.map((r) => ({ id: r.id, name: r.name }))}
+            canEditRelationshipNotes={canEditRelationshipNotes}
+          />
+        )}
       />
 
       <VIPAttentionCallout

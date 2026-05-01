@@ -2,6 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { withPermission } from "@/lib/auth/with-permission";
+import { z } from "zod";
+import { createClient as qCreateClient } from "@/lib/db/queries/clients";
+import { recordReferral as qRecordReferral } from "@/lib/clients/referrals";
 import {
   updateClientTier as qUpdateTier,
   refreshClientMetrics as qRefreshMetrics,
@@ -36,6 +39,49 @@ import {
 import type {
   ClientTier, TouchpointType, DefectStatus, DefectSeverity, UpsellStatus,
 } from "@/lib/db/schema";
+
+// ─── Direct creation ───────────────────────────────────────────────
+const CreateClientSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  email: z.string().trim().email().max(200).optional().or(z.literal("")),
+  phone: z.string().trim().max(40).optional().or(z.literal("")),
+  address: z.string().trim().max(500).optional().or(z.literal("")),
+  tier: z.enum(["vip", "standard", "one_off", "prospect"]).default("prospect"),
+  tierOverride: z.boolean().default(false),
+  referredByClientId: z.string().uuid().optional().or(z.literal("")),
+  referralSource: z.string().trim().max(200).optional().or(z.literal("")),
+  notesRelationship: z.string().trim().max(2000).optional().or(z.literal("")),
+  pdpaConsent: z.boolean(),
+});
+
+export async function createClientAction(raw: unknown) {
+  return withPermission("CLIENT_CREATE", {}, async (s) => {
+    const parsed = CreateClientSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false as const, error: "invalid_input", issues: parsed.error.issues };
+    const v = parsed.data;
+    const r = await qCreateClient(s.firmId, s.id, {
+      name: v.name,
+      email: v.email || null,
+      phone: v.phone || null,
+      address: v.address || null,
+      tier: v.tier,
+      tierOverride: v.tierOverride,
+      referralSource: v.referralSource || null,
+      notesRelationship: v.notesRelationship || null,
+      pdpaConsent: v.pdpaConsent,
+    });
+    if (!r.ok) return r;
+    if (v.referredByClientId && v.referredByClientId.length > 0) {
+      const ref = await qRecordReferral(s.firmId, r.clientId, v.referredByClientId, s.id);
+      if (!ref.ok) {
+        revalidatePath("/dashboard/clients");
+        return { ok: true as const, clientId: r.clientId, referralWarning: ref.error };
+      }
+    }
+    revalidatePath("/dashboard/clients");
+    return { ok: true as const, clientId: r.clientId };
+  });
+}
 
 // ─── Tier ──────────────────────────────────────────────────────────
 export async function updateClientTierAction(

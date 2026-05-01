@@ -61,6 +61,7 @@ export const PERMISSIONS = {
   CLIENT_TIER_EDIT:            ["owner"],
   CLIENT_VIEW_ALL:             ["owner", "senior_designer", "admin"],
   CLIENT_VIEW_ASSIGNED:        ["designer"],
+  CLIENT_CREATE:               ["owner", "senior_designer", "admin"],
 
   // ── Approvals ──────────────────────────────────────────────────────
   APPROVAL_VIEW_QUEUE:         ["owner", "senior_designer", "admin"],

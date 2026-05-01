@@ -138,3 +138,58 @@ export async function getClientWithRelations(firmId: string, clientId: string) {
     return { client, metrics, projects: relProjects, quotes: relQuotes, contracts: relContracts, invoices: relInvoices, comms: relComms, events: relEvents };
   });
 }
+
+export type CreateClientInput = {
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  tier?: "vip" | "standard" | "one_off" | "prospect";
+  tierOverride?: boolean;
+  referralSource?: string | null;
+  notesRelationship?: string | null;
+  pdpaConsent: boolean;
+};
+
+/**
+ * Direct client creation — bypasses the lead → conversion path. Use for
+ * existing relationships, inbound referrals, and pilot-firm imports.
+ * Atomic: clients row + client.created event. Caller wires referral
+ * linkage separately via recordReferral after this resolves.
+ */
+export async function createClient(
+  firmId: string,
+  actorUserId: string,
+  input: CreateClientInput,
+): Promise<{ ok: true; clientId: string } | { ok: false; error: string }> {
+  if (!input.pdpaConsent) return { ok: false as const, error: "pdpa_consent_required" };
+  return withFirm(firmId, async (tx) => {
+    const [row] = await tx.insert(clients).values({
+      firmId,
+      name: input.name.trim(),
+      email: input.email?.trim() || null,
+      phone: input.phone?.trim() || null,
+      address: input.address?.trim() || null,
+      pdpaConsentAt: new Date(),
+      tier: input.tier ?? "prospect",
+      tierOverride: input.tierOverride ?? false,
+      referralSource: input.referralSource?.trim() || null,
+      notesRelationship: input.notesRelationship?.trim() || null,
+    }).returning({ id: clients.id });
+    if (!row) return { ok: false as const, error: "insert_failed" };
+    await tx.insert(events).values({
+      firmId,
+      name: "client.created",
+      subjectType: "client",
+      subjectId: row.id,
+      actorUserId,
+      payload: {
+        source: "direct_create",
+        tier: input.tier ?? "prospect",
+        tierOverride: input.tierOverride ?? false,
+        hasReferralSource: !!input.referralSource,
+      },
+    });
+    return { ok: true as const, clientId: row.id };
+  });
+}
