@@ -31,7 +31,8 @@
     "verify:client-lifecycle:maintenance-upsell-referrals": "tsx scripts/verify-client-lifecycle-maintenance-upsell-referrals.ts",
     "verify:client-lifecycle": "pnpm verify:client-lifecycle:tier-touchpoints && pnpm verify:client-lifecycle:dlp-defects && pnpm verify:client-lifecycle:maintenance-upsell-referrals",
     "verify:client-lifecycle:ui": "tsx scripts/verify-client-lifecycle-ui.ts",
-    "verify:ui-polish": "tsx scripts/verify-ui-polish.ts"
+    "verify:ui-polish": "tsx scripts/verify-ui-polish.ts",
+    "verify:render": "tsx scripts/verify-render.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

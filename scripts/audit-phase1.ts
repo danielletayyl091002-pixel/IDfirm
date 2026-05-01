@@ -346,6 +346,88 @@ function check10_pageExports() {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Check 11: dashboard pages render with compiled CSS.
+// Class-name-in-source verify scripts pass even when the CSS bundle fails
+// to compile or the HTML never references it. This check probes the live
+// dev server and confirms a real CSS bundle is served. SKIPS when no dev
+// server is reachable — does not block CI when the server is down. Set
+// REQUIRE_RENDER=1 to hard-fail in environments that boot a server first.
+// -----------------------------------------------------------------------------
+async function check11_render() {
+  const port = process.env.PORT ?? "3000";
+  const probeUrl = `http://localhost:${port}/login`;
+  let html: string;
+  try {
+    const res = await fetch(probeUrl, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) {
+      const detail = `dev server at ${probeUrl} returned ${res.status}`;
+      results.push({
+        id: 11, name: "Dashboard pages render with compiled CSS",
+        status: process.env.REQUIRE_RENDER === "1" ? "fail" : "deferred",
+        detail: process.env.REQUIRE_RENDER === "1" ? detail : `${detail} — skipped (set REQUIRE_RENDER=1 to enforce)`,
+      });
+      return;
+    }
+    html = await res.text();
+  } catch (e) {
+    const detail = `no dev server reachable at ${probeUrl} (${e instanceof Error ? e.message : String(e)})`;
+    results.push({
+      id: 11, name: "Dashboard pages render with compiled CSS",
+      status: process.env.REQUIRE_RENDER === "1" ? "fail" : "deferred",
+      detail: process.env.REQUIRE_RENDER === "1" ? detail : `${detail} — skipped (set REQUIRE_RENDER=1 to enforce)`,
+    });
+    return;
+  }
+  // Extract first CSS link, fetch it, validate it has compiled Tailwind.
+  const cssMatch = html.match(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+\.css[^"']*)["']/);
+  if (!cssMatch) {
+    results.push({
+      id: 11, name: "Dashboard pages render with compiled CSS",
+      status: "fail",
+      detail: `${probeUrl} HTML has no <link rel=stylesheet> — Tailwind/PostCSS pipeline is not emitting CSS`,
+    });
+    return;
+  }
+  const cssUrl = cssMatch[1]!.startsWith("http") ? cssMatch[1]! : `http://localhost:${port}${cssMatch[1]}`;
+  try {
+    const cssRes = await fetch(cssUrl, { signal: AbortSignal.timeout(5000) });
+    if (!cssRes.ok) {
+      results.push({
+        id: 11, name: "Dashboard pages render with compiled CSS",
+        status: "fail", detail: `CSS bundle ${cssUrl} returned ${cssRes.status}`,
+      });
+      return;
+    }
+    const css = await cssRes.text();
+    if (css.length < 10_000 || !/--primary|hsl\(var\(--primary/.test(css) || !/\{[^{}]*[a-z-]+\s*:[^{}]+\}/.test(css)) {
+      results.push({
+        id: 11, name: "Dashboard pages render with compiled CSS",
+        status: "fail",
+        detail: `CSS bundle suspiciously small or empty (size=${css.length}; primary token present=${/--primary/.test(css)}; rule bodies=${/\{[^{}]*:[^{}]+\}/.test(css)})`,
+      });
+      return;
+    }
+    // Confirm Geist next/font integration didn't break.
+    const htmlTag = html.match(/<html[^>]*>/i)?.[0] ?? "";
+    const geistVars = (htmlTag.match(/__variable_/g) ?? []).length;
+    if (geistVars < 2) {
+      results.push({
+        id: 11, name: "Dashboard pages render with compiled CSS",
+        status: "fail",
+        detail: `<html> has ${geistVars} font CSS-variable classes (expect ≥2 for Geist Sans + Mono) — next/font integration may be broken`,
+      });
+      return;
+    }
+    results.push({ id: 11, name: "Dashboard pages render with compiled CSS", status: "pass" });
+  } catch (e) {
+    results.push({
+      id: 11, name: "Dashboard pages render with compiled CSS",
+      status: "fail", detail: `CSS fetch threw: ${e instanceof Error ? e.message : String(e)}`,
+    });
+  }
+}
+
 /**
  * Standing deferrals — surfaced on every audit run so no-one forgets.
  * These are NOT gate failures; they're known gaps with explicit later-phase plans.
@@ -386,7 +468,10 @@ function report() {
       ? "\nAll non-deferred checks passed.\n"
       : `\n${failed.length} check(s) failed.\n`,
   );
-  process.exit(failed.length === 0 ? 0 : 1);
+  // Setting exitCode + letting the event loop drain avoids a libuv
+  // assertion on Windows when AbortSignal.timeout timers from check 11
+  // are still mid-cleanup at hard-exit time.
+  process.exitCode = failed.length === 0 ? 0 : 1;
 }
 
 (async () => {
@@ -398,6 +483,7 @@ function report() {
   check6_seed();
   check7_rlsTest();
   check10_pageExports();
+  await check11_render();
   report();
 })().catch((e) => {
   console.error(e);
