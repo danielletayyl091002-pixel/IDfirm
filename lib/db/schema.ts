@@ -2012,3 +2012,33 @@ export const referralCredits = pgTable(
   },
   (t) => [index("referral_credits_introducer_idx").on(t.firmId, t.introducingClientId)]
 );
+
+// ─── Enum type-alias exports (gap-hunt slice 2) ──────────────────────
+// Mirrors the pattern used by other enums (e.g. UserRole, PermitStatus).
+// These were previously inline-typed at use sites; centralizing here.
+export type InvoiceStatus          = (typeof invoiceStatus.enumValues)[number];
+export type InvoiceType            = (typeof invoiceType.enumValues)[number];
+export type LeadStatus             = (typeof leadStatus.enumValues)[number];
+export type LeadSource             = (typeof leadSource.enumValues)[number];
+export type ProjectStatus          = (typeof projectStatus.enumValues)[number];
+export type QuoteStatus            = (typeof quoteStatus.enumValues)[number];
+export type QuoteKind              = (typeof quoteKind.enumValues)[number];
+export type PoStatus               = (typeof poStatus.enumValues)[number];
+export type GrnCondition           = (typeof grnCondition.enumValues)[number];
+export type SupplierInvoiceStatus  = (typeof supplierInvoiceStatus.enumValues)[number];
+export type PaymentRunStatus       = (typeof paymentRunStatus.enumValues)[number];
+export type PaymentRunItemStatus   = (typeof paymentRunItemStatus.enumValues)[number];
+export type LaborUnit              = (typeof laborUnit.enumValues)[number];
+export type MemorySourceType       = (typeof memorySourceType.enumValues)[number];
+export type PortalEventType        = (typeof portalEventType.enumValues)[number];
+export type ProjectPhase           = (typeof projectPhase.enumValues)[number];
+export type MilestoneStatus        = (typeof milestoneStatus.enumValues)[number];
+export type MilestoneType          = (typeof milestoneType.enumValues)[number];
+export type PropertyType           = (typeof propertyType.enumValues)[number];
+export type DocSourceChannel       = (typeof docSourceChannel.enumValues)[number];
+export type DocRoutingStatus       = (typeof docRoutingStatus.enumValues)[number];
+export type IngestionChannelType   = (typeof ingestionChannelType.enumValues)[number];
+export type IntegrationProvider    = (typeof integrationProvider.enumValues)[number];
+export type IntegrationStatus      = (typeof integrationStatus.enumValues)[number];
+export type SyncRunStatus          = (typeof syncRunStatus.enumValues)[number];
+export type MetricPeriodType       = (typeof metricPeriodType.enumValues)[number];

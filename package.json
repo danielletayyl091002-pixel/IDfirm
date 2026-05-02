@@ -34,7 +34,8 @@
     "verify:ui-polish": "tsx scripts/verify-ui-polish.ts",
     "verify:render": "tsx scripts/verify-render.ts",
     "verify:clients-add": "tsx scripts/verify-clients-add.ts",
-    "verify:contracts-list": "tsx scripts/verify-contracts-list.ts"
+    "verify:contracts-list": "tsx scripts/verify-contracts-list.ts",
+    "verify:invoices-list": "tsx scripts/verify-invoices-list.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",
