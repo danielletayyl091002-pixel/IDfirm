@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, Boxes, Users, Users2, FileSignature, Store, FileText, ShoppingCart,
+  LayoutDashboard, Boxes, Users, Users2, FileSignature, FileCheck, Store, FileText, ShoppingCart,
   PackageCheck, ReceiptText, CalendarClock, BarChart3, MessageSquare, Settings,
   ChevronDown, ChevronRight, Info, FolderKanban, CheckSquare, Tags, ShieldCheck, Inbox, UserCog,
   Sunrise, Hammer, Scale, Siren, Crown,
@@ -39,6 +39,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/dashboard/projects", name: "Projects", icon: FolderKanban },
       { href: "/dashboard/permits", name: "Permits", icon: ShieldCheck, badgeKey: "permits", requiresPermission: "PERMIT_VIEW" },
       { href: "/dashboard/quotes", name: "Quotes", icon: FileSignature },
+      { href: "/dashboard/contracts", name: "Contracts", icon: FileCheck },
       {
         href: "/dashboard/procurement", name: "Procurement", icon: ShoppingCart,
         children: [

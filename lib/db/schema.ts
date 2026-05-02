@@ -71,6 +71,7 @@ export const quoteStatus = pgEnum("quote_status", [
 ]);
 export const quoteKind = pgEnum("quote_kind", ["original", "variation"]);
 export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
+export type ContractStatus = (typeof contractStatus.enumValues)[number];
 export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final", "variation"]);
 export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
 export const laborUnit = pgEnum("labor_unit", ["per_sqft", "per_day", "lump_sum"]);
