@@ -41,7 +41,10 @@ export default async function FinancialsPage({
   if (canConcentration) visible.push({ key: "concentration", label: "Concentration Risk" });
 
   const sp = await searchParams;
-  const requested = (ALL as readonly string[]).includes(sp.tab ?? "") ? (sp.tab as TabKey) : (visible[0]?.key ?? "project-pl");
+  // Accept "project-pnl" as an alias for "project-pl" — common typo / how
+  // the abbreviation is most often spelled (P&L → PnL).
+  const rawTab = sp.tab === "project-pnl" ? "project-pl" : sp.tab;
+  const requested = (ALL as readonly string[]).includes(rawTab ?? "") ? (rawTab as TabKey) : (visible[0]?.key ?? "project-pl");
   const active: TabKey = visible.find((v) => v.key === requested) ? requested : (visible[0]?.key ?? "project-pl");
 
   // Parallel-fetch only what's needed for the active tab.

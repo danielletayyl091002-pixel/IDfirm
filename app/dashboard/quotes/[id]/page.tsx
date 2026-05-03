@@ -29,6 +29,10 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
   const frozen = quote.status !== "draft";
   const s = await sessionWithRole();
   const canSendDirectly = hasPermission(s, "QUOTE_SEND");
+  // Convert-to-project gated on PROJECT_CREATE; reopen on QUOTE_EDIT_ANY
+  // (reopen invalidates an outstanding portal token).
+  const canConvertToProject = hasPermission(s, "PROJECT_CREATE");
+  const canReopen = hasPermission(s, "QUOTE_EDIT_ANY");
 
   return (
     <div className="space-y-6">
@@ -53,6 +57,8 @@ export default async function QuoteDetail({ params }: { params: Promise<{ id: st
           expiresAt={quote.portalTokenExpiresAt ? quote.portalTokenExpiresAt.toISOString() : null}
           acceptedAt={quote.acceptedAt ? quote.acceptedAt.toISOString() : null}
           canSendDirectly={canSendDirectly}
+          canConvertToProject={canConvertToProject}
+          canReopen={canReopen}
         />
       </div>
 

@@ -7,6 +7,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/sonner";
 import { centsToSgd } from "@/lib/utils";
 import { saveManualMatchAction, approveSupplierInvoiceAction } from "../actions";
+import { StatusPill } from "@/components/ui/status-pill";
+import type { StatusTone } from "@/lib/ui/status-tone";
+
+const MATCH_TONE: Record<MatchRow["status"], StatusTone> = {
+  matched: "success",
+  discrepancy: "destructive",
+  unmatched: "muted",
+};
 
 type SiLine = { id: string; description: string; qty: number; unit: string; unitPriceCents: number; totalCents: number };
 type PoLine = { id: string; description: string; qty: number; unit: string; unitPriceCents: number; totalCents: number };
@@ -112,7 +120,7 @@ export function MatchWorkspace(props: {
                     </td>
                     <td className="p-2 text-right">{r.variancePct.toFixed(2)}%</td>
                     <td className="p-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs ${r.status === "matched" ? "bg-green-100 text-green-900" : r.status === "discrepancy" ? "bg-red-100 text-red-900" : "bg-neutral-200"}`}>{r.status}</span>
+                      <StatusPill tone={MATCH_TONE[r.status]} label={r.status} />
                     </td>
                   </tr>
                 );

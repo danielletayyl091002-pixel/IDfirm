@@ -14,6 +14,9 @@ import {
   saveQuoteLines,
   markQuoteAsSent,
   markDesignerViewed,
+  markQuoteAccepted,
+  markQuoteRejected,
+  reopenQuote,
 } from "@/lib/db/queries/quotes";
 import { withFirm } from "@/lib/db/client";
 import { projects, leads, clients, agentRuns, type PropertyCategory } from "@/lib/db/schema";
@@ -138,4 +141,37 @@ export async function markDesignerViewedAction(quoteId: string) {
   const s = await session();
   z.string().uuid().parse(quoteId);
   await markDesignerViewed(s.firmId, quoteId);
+}
+
+// ─── Out-of-portal status transitions (gap-hunt slice 4) ──────────────────
+
+export async function markQuoteAcceptedAction(quoteId: string) {
+  const s = await sessionWithRole();
+  requirePermission(s, "QUOTE_SEND"); // same gate as mark-sent (designer-action class)
+  z.string().uuid().parse(quoteId);
+  const res = await markQuoteAccepted(s.firmId, quoteId, s.id);
+  revalidatePath(`/dashboard/quotes/${quoteId}`);
+  revalidatePath(`/dashboard/quotes`);
+  return res;
+}
+
+export async function markQuoteRejectedAction(quoteId: string, reason?: string) {
+  const s = await sessionWithRole();
+  requirePermission(s, "QUOTE_SEND");
+  z.string().uuid().parse(quoteId);
+  const trimmed = reason?.trim().slice(0, 500) || undefined;
+  const res = await markQuoteRejected(s.firmId, quoteId, s.id, trimmed);
+  revalidatePath(`/dashboard/quotes/${quoteId}`);
+  revalidatePath(`/dashboard/quotes`);
+  return res;
+}
+
+export async function reopenQuoteAction(quoteId: string) {
+  const s = await sessionWithRole();
+  requirePermission(s, "QUOTE_EDIT_ANY"); // reopen invalidates portal token; tighter gate
+  z.string().uuid().parse(quoteId);
+  const res = await reopenQuote(s.firmId, quoteId, s.id);
+  revalidatePath(`/dashboard/quotes/${quoteId}`);
+  revalidatePath(`/dashboard/quotes`);
+  return res;
 }

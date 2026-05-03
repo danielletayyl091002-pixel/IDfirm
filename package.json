@@ -36,6 +36,7 @@
     "verify:clients-add": "tsx scripts/verify-clients-add.ts",
     "verify:contracts-list": "tsx scripts/verify-contracts-list.ts",
     "verify:invoices-list": "tsx scripts/verify-invoices-list.ts",
+    "verify:polish-bundle": "tsx scripts/verify-polish-bundle.ts",
     "verify:leads-add": "tsx scripts/verify-leads-add.ts"
   },
   "dependencies": {

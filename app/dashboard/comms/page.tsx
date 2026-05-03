@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard } from "@/components/layout/content-card";
 import { CommsTableClient } from "./table-client";
+import { COMMS_CHANNEL_LABELS, type CommsChannel } from "@/lib/ui/enum-labels";
 
 export default async function CommsPage({ searchParams }: { searchParams: Promise<{ direction?: string; channel?: string; q?: string }> }) {
   const s = await getDevSession();
@@ -36,7 +37,7 @@ export default async function CommsPage({ searchParams }: { searchParams: Promis
           <span className="font-medium uppercase tracking-wider text-muted-foreground">Channel</span>
           <select name="channel" defaultValue={sp.channel ?? ""} className="rounded-md border bg-background px-2 py-1 text-sm">
             <option value="">all</option>
-            {["portal", "email", "whatsapp", "sms", "phone_note"].map((c) => <option key={c} value={c}>{c}</option>)}
+            {(["portal", "email", "whatsapp", "sms", "phone_note"] as CommsChannel[]).map((c) => <option key={c} value={c}>{COMMS_CHANNEL_LABELS[c]}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs">

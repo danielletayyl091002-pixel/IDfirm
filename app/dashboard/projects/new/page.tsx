@@ -5,9 +5,13 @@ import { PageHeader } from "@/components/layout/page-header";
 import { ContentCard, ContentCardBody } from "@/components/layout/content-card";
 import { NewProjectForm } from "./form";
 
-export default async function NewProjectPage() {
+export default async function NewProjectPage({
+  searchParams,
+}: { searchParams: Promise<{ fromQuote?: string }> }) {
   const s = await getDevSession();
   if (!s) redirect("/login");
+  const sp = await searchParams;
+  const initialQuoteId = sp.fromQuote && /^[0-9a-f-]{36}$/i.test(sp.fromQuote) ? sp.fromQuote : undefined;
   const [clients, users, quotes] = await Promise.all([
     listClientsBasic(s.firmId),
     listFirmUsersBasic(s.firmId),
@@ -21,7 +25,7 @@ export default async function NewProjectPage() {
       />
       <ContentCard>
         <ContentCardBody>
-          <NewProjectForm clients={clients} users={users} quotes={quotes} />
+          <NewProjectForm clients={clients} users={users} quotes={quotes} initialQuoteId={initialQuoteId} />
         </ContentCardBody>
       </ContentCard>
     </div>

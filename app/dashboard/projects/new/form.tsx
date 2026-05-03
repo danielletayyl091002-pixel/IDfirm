@@ -15,7 +15,11 @@ type Client = { id: string; name: string };
 type User = { id: string; name: string; role: string };
 type Quote = { id: string; version: number; projectId: string; projectName: string; totalCents: number; status: string };
 
-export function NewProjectForm({ clients, users, quotes }: { clients: Client[]; users: User[]; quotes: Quote[] }) {
+export function NewProjectForm({
+  clients, users, quotes, initialQuoteId,
+}: {
+  clients: Client[]; users: User[]; quotes: Quote[]; initialQuoteId?: string;
+}) {
   const router = useRouter();
   const [pending, start] = React.useTransition();
 
@@ -24,8 +28,15 @@ export function NewProjectForm({ clients, users, quotes }: { clients: Client[]; 
   // is NOT NULL); we still expose them here because the user flow in this slice
   // is "create a NEW project that references this quote's project context". In
   // a future slice we'll consolidate quote→project linking.
-  const [mode, setMode] = React.useState<"quote" | "blank">(quotes.length > 0 ? "quote" : "blank");
-  const [quoteId, setQuoteId] = React.useState<string>(quotes[0]?.id ?? "");
+  // ?fromQuote= deep-link (gap-hunt slice 4): pre-select that specific quote
+  // when present in the accepted-quotes list.
+  const matchedInitial = initialQuoteId && quotes.find((q) => q.id === initialQuoteId);
+  const [mode, setMode] = React.useState<"quote" | "blank">(
+    matchedInitial ? "quote" : (quotes.length > 0 ? "quote" : "blank"),
+  );
+  const [quoteId, setQuoteId] = React.useState<string>(
+    matchedInitial ? matchedInitial.id : (quotes[0]?.id ?? ""),
+  );
   const [name, setName] = React.useState("");
   const [clientId, setClientId] = React.useState<string>(clients[0]?.id ?? "");
   const [ownerUserId, setOwnerUserId] = React.useState<string>("");

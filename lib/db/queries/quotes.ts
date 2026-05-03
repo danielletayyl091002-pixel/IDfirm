@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, sql as dsql } from "drizzle-orm";
 import { withFirm } from "@/lib/db/client";
-import { quotes, quoteLineItems, projects, leads, materialItems, agentRuns } from "@/lib/db/schema";
+import { quotes, quoteLineItems, projects, leads, materialItems, agentRuns, events } from "@/lib/db/schema";
 import { quoteTotals } from "@/lib/finance/gst";
 import { computeMargin, revalidateMargin } from "@/lib/finance/margin";
 import { z } from "zod";
@@ -258,5 +258,80 @@ export async function createAgentRunRecord(firmId: string, agentName: string, in
   return withFirm(firmId, async (tx) => {
     const [r] = await tx.insert(agentRuns).values({ firmId, agentName, input: input as Record<string, unknown> }).returning();
     return r!;
+  });
+}
+
+// ─── Out-of-portal status transitions (gap-hunt slice 4) ──────────────────
+// The portal flow handles status='accepted' on its own (lib/db/queries/portal.ts).
+// These helpers cover the case where the designer hears back outside the
+// portal — phone, email reply, in-person — and wants to log the outcome.
+
+/** Designer marks a sent quote as accepted (heard back outside the portal). */
+export async function markQuoteAccepted(
+  firmId: string, quoteId: string, actorUserId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  return withFirm(firmId, async (tx) => {
+    const [current] = await tx.select().from(quotes).where(eq(quotes.id, quoteId));
+    if (!current) return { ok: false as const, error: "not_found" };
+    if (current.status !== "sent" && current.status !== "viewed") {
+      return { ok: false as const, error: `status_not_accepting:${current.status}` };
+    }
+    await tx.update(quotes).set({
+      status: "accepted", acceptedAt: new Date(), updatedAt: new Date(),
+    }).where(eq(quotes.id, quoteId));
+    await tx.insert(events).values({
+      firmId, name: "quote.marked_accepted",
+      subjectType: "quote", subjectId: quoteId, actorUserId,
+      payload: { source: "designer_out_of_portal", priorStatus: current.status },
+    });
+    return { ok: true as const };
+  });
+}
+
+/** Designer marks a sent/viewed quote as rejected (heard back outside the portal). */
+export async function markQuoteRejected(
+  firmId: string, quoteId: string, actorUserId: string, reason?: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  return withFirm(firmId, async (tx) => {
+    const [current] = await tx.select().from(quotes).where(eq(quotes.id, quoteId));
+    if (!current) return { ok: false as const, error: "not_found" };
+    if (current.status !== "sent" && current.status !== "viewed") {
+      return { ok: false as const, error: `status_not_rejecting:${current.status}` };
+    }
+    await tx.update(quotes).set({
+      status: "rejected", updatedAt: new Date(),
+    }).where(eq(quotes.id, quoteId));
+    await tx.insert(events).values({
+      firmId, name: "quote.marked_rejected",
+      subjectType: "quote", subjectId: quoteId, actorUserId,
+      payload: { source: "designer_out_of_portal", priorStatus: current.status, reason: reason ?? null },
+    });
+    return { ok: true as const };
+  });
+}
+
+/**
+ * Reopen a rejected/expired quote back to draft so the designer can revise
+ * and re-send. Clears the portal token + sentAt so the URL is invalidated.
+ */
+export async function reopenQuote(
+  firmId: string, quoteId: string, actorUserId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  return withFirm(firmId, async (tx) => {
+    const [current] = await tx.select().from(quotes).where(eq(quotes.id, quoteId));
+    if (!current) return { ok: false as const, error: "not_found" };
+    if (current.status !== "rejected" && current.status !== "expired") {
+      return { ok: false as const, error: `status_not_reopenable:${current.status}` };
+    }
+    await tx.update(quotes).set({
+      status: "draft", portalToken: null, portalTokenExpiresAt: null,
+      sentAt: null, updatedAt: new Date(),
+    }).where(eq(quotes.id, quoteId));
+    await tx.insert(events).values({
+      firmId, name: "quote.reopened",
+      subjectType: "quote", subjectId: quoteId, actorUserId,
+      payload: { priorStatus: current.status },
+    });
+    return { ok: true as const };
   });
 }

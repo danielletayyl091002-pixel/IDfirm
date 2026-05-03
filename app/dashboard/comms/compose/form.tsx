@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/sonner";
 import { sendOutboundAction } from "../actions";
+import { COMMS_CHANNEL_LABELS } from "@/lib/ui/enum-labels";
 
 export function ComposeForm({ clients }: { clients: { id: string; name: string }[] }) {
   const router = useRouter();
@@ -43,7 +44,7 @@ export function ComposeForm({ clients }: { clients: { id: string; name: string }
         <Label>Channel</Label>
         <Select value={channel} onValueChange={(v) => setChannel(v as typeof channel)}>
           <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>{(["email", "whatsapp", "phone_note"] as const).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+          <SelectContent>{(["email", "whatsapp", "phone_note"] as const).map((c) => <SelectItem key={c} value={c}>{COMMS_CHANNEL_LABELS[c]}</SelectItem>)}</SelectContent>
         </Select>
       </div>
       {channel === "email" && (
