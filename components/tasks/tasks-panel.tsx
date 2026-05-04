@@ -60,9 +60,9 @@ export function TasksPanel({
       )}
 
       {openTasks.length > 0 && (
-        <ul className="mt-3 space-y-2">
+        <div className="mt-3 space-y-2">
           {openTasks.map((t) => <TaskItem key={t.id} task={t} users={users} />)}
-        </ul>
+        </div>
       )}
 
       {doneTasks.length > 0 && (
@@ -75,9 +75,9 @@ export function TasksPanel({
             {showDone ? "Hide" : "Show"} completed ({doneTasks.length})
           </button>
           {showDone && (
-            <ul className="mt-2 space-y-2 opacity-75">
+            <div className="mt-2 space-y-2 opacity-75">
               {doneTasks.map((t) => <TaskItem key={t.id} task={t} users={users} />)}
-            </ul>
+            </div>
           )}
         </div>
       )}
@@ -176,8 +176,12 @@ export function TaskItem({ task, users, showEntity = false }: { task: TaskRow; u
     high: "text-warning", urgent: "text-destructive",
   } as const)[task.priority];
 
+  // Render as a div, not a list item — callers compose this card. The
+  // /dashboard/my-tasks page wraps each TaskItem in its own list-item
+  // for the bulk-select checkbox column; nesting list items raised a
+  // React hydration error.
   return (
-    <li className="flex items-start gap-3 rounded-lg border bg-background p-3">
+    <div className="flex items-start gap-3 rounded-lg border bg-background p-3">
       <Checkbox
         checked={task.status === "completed"}
         disabled={pending}
@@ -225,6 +229,6 @@ export function TaskItem({ task, users, showEntity = false }: { task: TaskRow; u
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-    </li>
+    </div>
   );
 }
