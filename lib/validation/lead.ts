@@ -30,6 +30,15 @@ export const LeadIntakeSchema = z.object({
   scopeDescription: z.string().min(10).max(4000),
   budgetBand: z.enum(BUDGET_BANDS),
   timeline: z.enum(TIMELINES),
+  /**
+   * "How did you hear about us" — maps to leads.source. Public form
+   * doesn't expose phone/partner since those don't make sense as a
+   * client self-selection (designer logs them via /dashboard/leads).
+   */
+  source: z.enum([
+    "web", "referral", "social_media", "print_advertising",
+    "walk_in", "whatsapp", "other",
+  ]).optional().default("web"),
   referralSource: z.string().max(200).optional().default(""),
   pdpaConsent: z.literal(true, {
     errorMap: () => ({ message: "PDPA consent is required." }),

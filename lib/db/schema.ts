@@ -63,7 +63,12 @@ export const tenureType = pgEnum("tenure_type", [
 ]);
 export type TenureType = (typeof tenureType.enumValues)[number];
 export const leadStatus = pgEnum("lead_status", ["new", "qualified", "quoted", "won", "lost"]);
-export const leadSource = pgEnum("lead_source", ["web", "whatsapp", "referral", "other"]);
+export const leadSource = pgEnum("lead_source", [
+  "web", "whatsapp", "referral", "other",
+  // gap-hunt slice schema-fixes (migration 0024): manual-add channels +
+  // public intake "how did you hear about us" channels.
+  "phone", "walk_in", "partner", "social_media", "print_advertising",
+]);
 export const projectStatus = pgEnum("project_status", ["active", "on_hold", "completed", "cancelled"]);
 export const quoteStatus = pgEnum("quote_status", [
   "draft", "pending_approval", "approved",
@@ -73,7 +78,7 @@ export const quoteKind = pgEnum("quote_kind", ["original", "variation"]);
 export const contractStatus = pgEnum("contract_status", ["draft", "sent", "signed"]);
 export type ContractStatus = (typeof contractStatus.enumValues)[number];
 export const invoiceType = pgEnum("invoice_type", ["deposit", "progress", "final", "variation"]);
-export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
+export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid", "cancelled"]);
 export const laborUnit = pgEnum("labor_unit", ["per_sqft", "per_day", "lump_sum"]);
 export const memorySourceType = pgEnum("memory_source_type", ["quote", "contract", "project_note"]);
 export const portalEventType = pgEnum("portal_event_type", ["viewed", "commented", "accepted", "rejected"]);
@@ -443,6 +448,9 @@ export const invoices = pgTable(
     variationQuoteId: uuid("variation_quote_id"),
     dueDate: timestamp("due_date", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    // gap-hunt schema-fixes (migration 0024): partial payments. paid_at
+    // remains the "fully paid" sentinel; paid_amount_cents drives balance.
+    paidAmountCents: bigint("paid_amount_cents", { mode: "number" }).notNull().default(0),
     ...timestamps,
   },
   (t) => [index("invoices_firm_id_idx").on(t.firmId)]

@@ -60,12 +60,16 @@ async function main() {
   if (allA.length > 0) {
     const sample = allA[0]!;
     const expectedKeys = ["id","invoiceNumber","type","status","isOverdue",
-      "totalCents","amountCents","gstCents","balanceCents","dueDate","paidAt",
-      "createdAt","projectId","projectName","clientId","clientName"];
+      "totalCents","amountCents","gstCents","paidAmountCents","balanceCents",
+      "dueDate","paidAt","createdAt","projectId","projectName","clientId","clientName"];
     for (const k of expectedKeys) check(k in sample, `row has key '${k}'`);
-    // Balance derivation invariant
-    check(allA.every((r) => r.paidAt === null ? r.balanceCents === r.totalCents : r.balanceCents === 0),
-      "balanceCents = totalCents when not paid, 0 when paid");
+    // Balance derivation invariant (gap-hunt schema-fixes — partial payments).
+    // Cancelled invoices have balance 0 by convention; everything else is
+    // totalCents - paidAmountCents.
+    check(allA.every((r) => r.status === "cancelled"
+      ? r.balanceCents === 0
+      : r.balanceCents === r.totalCents - r.paidAmountCents),
+      "balanceCents = totalCents - paidAmountCents (cancelled = 0)");
   }
 
   console.log("\n3. Status filters");

@@ -21,7 +21,9 @@ export async function submitLead(firmId: string, input: LeadIntakeInput): Promis
       .insert(leads)
       .values({
         firmId,
-        source: "web",
+        // gap-hunt schema-fixes: honor "how did you hear about us"
+        // dropdown when present; default to web (legacy behavior).
+        source: input.source ?? "web",
         rawInput: { ...(input as unknown as Record<string, unknown>), pdpaConsentAt: new Date().toISOString() },
         propertyCategory: input.propertyCategory,
         hdbSubtype: input.hdbSubtype as never,

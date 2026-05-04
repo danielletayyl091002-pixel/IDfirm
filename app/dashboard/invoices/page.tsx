@@ -15,7 +15,7 @@ import { centsToSgd } from "@/lib/utils";
 import { InvoiceStatusPill } from "./_parts/status-pill";
 import type { InvoiceType } from "@/lib/db/schema";
 
-const STATUS_VALUES: readonly InvoiceStatusFilter[] = ["all", "draft", "sent", "overdue", "paid"];
+const STATUS_VALUES: readonly InvoiceStatusFilter[] = ["all", "draft", "sent", "overdue", "paid", "cancelled"];
 const TYPE_VALUES: readonly (InvoiceType | "all")[] = ["all", "deposit", "progress", "final", "variation"];
 const SORT_VALUES: readonly InvoiceSort[] = [
   "due_date:asc", "due_date:desc",
@@ -82,6 +82,7 @@ export default async function InvoicesPage({
         <FilterPill label={`Sent (${counts.sent})`}     sp={sp} param="status" v="sent"     active={status === "sent"} />
         <FilterPill label={`Overdue (${counts.overdue})`} sp={sp} param="status" v="overdue" active={status === "overdue"} tone={counts.overdue > 0 ? "danger" : undefined} />
         <FilterPill label={`Paid (${counts.paid})`}     sp={sp} param="status" v="paid"     active={status === "paid"} />
+        <FilterPill label={`Cancelled (${counts.cancelled})`} sp={sp} param="status" v="cancelled" active={status === "cancelled"} />
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground mr-1">Type:</span>
@@ -126,7 +127,7 @@ export default async function InvoicesPage({
                 <TableRow key={r.id} className="group">
                   <TableCell className="font-mono text-xs">
                     <Link
-                      href={`/dashboard/projects/${r.projectId}?tab=linked` as never}
+                      href={`/dashboard/invoices/${r.id}` as never}
                       className="text-primary underline-offset-2 hover:underline"
                     >
                       {r.invoiceNumber ?? r.id.slice(0, 8)}

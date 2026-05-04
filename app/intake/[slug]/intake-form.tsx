@@ -33,6 +33,7 @@ type FormValues = {
   budgetBand: (typeof BUDGET_BANDS)[number];
   timeline: (typeof TIMELINES)[number];
   referralSource: string;
+  source: "web" | "referral" | "social_media" | "print_advertising" | "walk_in" | "whatsapp" | "other";
   pdpaConsent: boolean;
   website: string; // honeypot
 };
@@ -228,9 +229,33 @@ export function IntakeForm({ slug }: { slug: string }) {
           )} />
         </div>
       </div>
-      <div>
-        <Label>Referral source (optional)</Label>
-        <Input {...register("referralSource")} />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div>
+          <Label>How did you hear about us?</Label>
+          <Controller
+            name="source"
+            control={control}
+            defaultValue="web"
+            render={({ field }) => (
+              <Select onValueChange={field.onChange} value={field.value || "web"}>
+                <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="web">Web search</SelectItem>
+                  <SelectItem value="referral">Referral (friend / past client)</SelectItem>
+                  <SelectItem value="social_media">Social media</SelectItem>
+                  <SelectItem value="print_advertising">Print advertising</SelectItem>
+                  <SelectItem value="walk_in">Walk-in</SelectItem>
+                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          />
+        </div>
+        <div>
+          <Label>Referrer name (optional)</Label>
+          <Input {...register("referralSource")} placeholder="if referred — who?" />
+        </div>
       </div>
       <div>
         <Label>Tell us about your project</Label>

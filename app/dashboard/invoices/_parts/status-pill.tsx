@@ -6,6 +6,7 @@ const TONE: Record<InvoiceStatus, StatusTone> = {
   draft: "pending",
   sent: "info",
   paid: "success",
+  cancelled: "muted",
 };
 
 export function InvoiceStatusPill({ status, isOverdue }: { status: InvoiceStatus; isOverdue?: boolean }) {

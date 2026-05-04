@@ -25,12 +25,20 @@ function bucketDays(days: number): "0_30" | "31_60" | "61_90" | "90_plus" {
 }
 
 export async function agePerClient(tx: Tx): Promise<AgingBuckets[]> {
+  // gap-hunt schema-fixes: outstanding = total - paid_amount, and
+  // cancelled invoices are excluded (treat like fully paid). The
+  // status filter listing only draft+sent already excludes 'paid' and
+  // 'cancelled'; the paid_amount_cents < total_cents filter additionally
+  // skips fully-paid-but-not-yet-status-flipped edge rows.
   const invRows = await tx.execute(dsql`
-    SELECT c.id AS client_id, i.total_cents, i.due_date
+    SELECT c.id AS client_id,
+           (i.total_cents - i.paid_amount_cents) AS total_cents,
+           i.due_date
       FROM invoices i
       JOIN projects p ON p.id = i.project_id
       JOIN clients c ON c.id = p.client_id
-     WHERE i.status IN ('draft','sent')`) as unknown as Array<{ client_id: string; total_cents: number | string; due_date: string | null }>;
+     WHERE i.status IN ('draft','sent')
+       AND i.paid_amount_cents < i.total_cents`) as unknown as Array<{ client_id: string; total_cents: number | string; due_date: string | null }>;
 
   const lateMap = await repeatLatePayerCheck(tx);
 

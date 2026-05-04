@@ -20,11 +20,22 @@ import { BUDGET_BANDS, TIMELINES } from "@/lib/validation/lead";
 import type { PropertyCategory, HdbSubtype, HdbRoomType, LeadSource } from "@/lib/db/schema";
 
 const SOURCE_LABELS: Record<LeadSource, string> = {
-  web: "Web form",
-  whatsapp: "WhatsApp",
-  referral: "Referral (existing client)",
-  other: "Other (phone, walk-in, partner)",
+  phone:             "Phone",
+  walk_in:           "Walk-in",
+  referral:          "Referral (existing client)",
+  partner:           "Partner / agent",
+  social_media:      "Social media",
+  print_advertising: "Print advertising",
+  whatsapp:          "WhatsApp",
+  web:               "Web form",
+  other:             "Other",
 };
+
+// Manual-add usually isn't web traffic — surface phone/walk-in first.
+const SOURCE_ORDER: LeadSource[] = [
+  "phone", "walk_in", "referral", "partner", "social_media",
+  "print_advertising", "whatsapp", "web", "other",
+];
 
 const HDB_SUBTYPE_LABELS: Record<HdbSubtype, string> = {
   bto: "BTO", resale: "Resale", sale_of_balance: "Sale of balance",
@@ -55,7 +66,7 @@ export function AddLeadDialog({ users }: { users: { id: string; name: string }[]
   const [scopeSummary, setScopeSummary] = React.useState("");
   const [budgetBand, setBudgetBand] = React.useState<string>("");
   const [timeline, setTimeline] = React.useState<string>("");
-  const [source, setSource] = React.useState<LeadSource>("other");
+  const [source, setSource] = React.useState<LeadSource>("phone");
   const [assignedToUserId, setAssignedToUserId] = React.useState("");
   const [internalNotes, setInternalNotes] = React.useState("");
   const [pdpaConsent, setPdpaConsent] = React.useState(false);
@@ -64,7 +75,7 @@ export function AddLeadDialog({ users }: { users: { id: string; name: string }[]
     setName(""); setEmail(""); setPhone(""); setAddress("");
     setCategory("hdb"); setHdbSubtype("resale"); setHdbRoomType("four_room");
     setScopeSummary(""); setBudgetBand(""); setTimeline("");
-    setSource("other"); setAssignedToUserId(""); setInternalNotes(""); setPdpaConsent(false);
+    setSource("phone"); setAssignedToUserId(""); setInternalNotes(""); setPdpaConsent(false);
   }
 
   const isHdbCategory = isHDB(category);
@@ -146,7 +157,7 @@ export function AddLeadDialog({ users }: { users: { id: string; name: string }[]
               <Select value={source} onValueChange={(v) => setSource(v as LeadSource)}>
                 <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {(["web", "whatsapp", "referral", "other"] as LeadSource[]).map((s) => (
+                  {SOURCE_ORDER.map((s) => (
                     <SelectItem key={s} value={s}>{SOURCE_LABELS[s]}</SelectItem>
                   ))}
                 </SelectContent>

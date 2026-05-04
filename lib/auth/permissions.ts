@@ -40,6 +40,7 @@ export const PERMISSIONS = {
   PAYMENT_RUN_APPROVE:         ["owner"],
   PAYMENT_RUN_EXECUTE:         ["owner", "admin"],
   INVOICE_EDIT:                ["owner", "admin"],
+  INVOICE_CANCEL:              ["owner", "senior_designer", "admin"],
 
   // ── Library ────────────────────────────────────────────────────────
   LIBRARY_EDIT:                ["owner", "senior_designer", "admin"],
