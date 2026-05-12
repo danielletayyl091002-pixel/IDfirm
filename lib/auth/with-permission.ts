@@ -67,5 +67,37 @@ export async function withPermission<T>(
   }
 }
 
+/**
+ * Like withPermission, but the context is resolved asynchronously after
+ * the session is loaded — useful when context depends on a DB lookup
+ * (e.g. resolving the supervisor of a project before checking the
+ * supervisor_if_assigned marker).
+ *
+ * Slice multi-role-audit: enables touchpoint server actions to look up
+ * the project scope of a touchpoint before gating TOUCHPOINT_MANAGE.
+ */
+export async function withDynamicPermission<T>(
+  permission: Permission,
+  contextResolver: (s: SessionWithRole) => Promise<PermissionContext> | PermissionContext,
+  fn: (s: SessionWithRole) => Promise<T>,
+): Promise<ActionResult<T>> {
+  try {
+    const s = await sessionWithRole();
+    const ctx = await contextResolver(s);
+    requirePermission(s, permission, ctx);
+    const r = await fn(s);
+    return { ok: true, ...r } as ActionResult<T>;
+  } catch (e) {
+    if (e instanceof PermissionError) {
+      return { ok: false, error: "permission_denied", permission: e.permission,
+        message: `Your role (${e.role}) cannot ${permission}. Ask a senior designer or owner.` };
+    }
+    if (e instanceof Error && e.message === "Not authenticated") {
+      return { ok: false, error: "not_authenticated" };
+    }
+    throw e;
+  }
+}
+
 export { hasPermission, PermissionError };
 export type { Permission, PermissionContext };

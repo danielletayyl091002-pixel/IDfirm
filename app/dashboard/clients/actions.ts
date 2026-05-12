@@ -1,7 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { withPermission } from "@/lib/auth/with-permission";
+import { withPermission, withDynamicPermission } from "@/lib/auth/with-permission";
+import {
+  getProjectScope, getTouchpointProjectScope,
+} from "@/lib/auth/project-scope";
 import { z } from "zod";
 import { createClient as qCreateClient } from "@/lib/db/queries/clients";
 import { recordReferral as qRecordReferral } from "@/lib/clients/referrals";
@@ -104,6 +107,12 @@ export async function refreshClientMetricsAction(clientId: string) {
 }
 
 // ─── Touchpoints ──────────────────────────────────────────────────
+//
+// Slice multi-role-audit (SS-C2): TOUCHPOINT_MANAGE allows
+// supervisor_if_assigned. The actions below resolve project scope
+// (ownerId + supervisorId) before gating, so the marker fires when the
+// supervisor of the project is the actor.
+//
 export async function createTouchpointAction(input: {
   clientId: string;
   projectId?: string | null;
@@ -113,34 +122,46 @@ export async function createTouchpointAction(input: {
   notes?: string | null;
   assignedToUserId?: string | null;
 }) {
-  return withPermission("TOUCHPOINT_MANAGE", {}, async (s) => {
-    const r = await qCreateTouchpoint(s.firmId, {
-      ...input,
-      dueAt: new Date(input.dueAt),
-    }, s.id);
-    revalidatePath(`/dashboard/clients/${input.clientId}`);
-    return r;
-  });
+  return withDynamicPermission(
+    "TOUCHPOINT_MANAGE",
+    async (s) => input.projectId ? getProjectScope(s.firmId, input.projectId) : {},
+    async (s) => {
+      const r = await qCreateTouchpoint(s.firmId, {
+        ...input,
+        dueAt: new Date(input.dueAt),
+      }, s.id);
+      revalidatePath(`/dashboard/clients/${input.clientId}`);
+      return r;
+    },
+  );
 }
 
 export async function completeTouchpointAction(
   touchpointId: string, clientId: string, opts: { linkedCommsId?: string | null; notes?: string | null } = {},
 ) {
-  return withPermission("TOUCHPOINT_MANAGE", {}, async (s) => {
-    const r = await qCompleteTouchpoint(s.firmId, touchpointId, s.id, opts);
-    revalidatePath(`/dashboard/clients/${clientId}`);
-    return r;
-  });
+  return withDynamicPermission(
+    "TOUCHPOINT_MANAGE",
+    async (s) => getTouchpointProjectScope(s.firmId, touchpointId),
+    async (s) => {
+      const r = await qCompleteTouchpoint(s.firmId, touchpointId, s.id, opts);
+      revalidatePath(`/dashboard/clients/${clientId}`);
+      return r;
+    },
+  );
 }
 
 export async function skipTouchpointAction(
   touchpointId: string, clientId: string, reason: string,
 ) {
-  return withPermission("TOUCHPOINT_MANAGE", {}, async (s) => {
-    const r = await qSkipTouchpoint(s.firmId, touchpointId, s.id, reason);
-    revalidatePath(`/dashboard/clients/${clientId}`);
-    return r;
-  });
+  return withDynamicPermission(
+    "TOUCHPOINT_MANAGE",
+    async (s) => getTouchpointProjectScope(s.firmId, touchpointId),
+    async (s) => {
+      const r = await qSkipTouchpoint(s.firmId, touchpointId, s.id, reason);
+      revalidatePath(`/dashboard/clients/${clientId}`);
+      return r;
+    },
+  );
 }
 
 // ─── DLP ──────────────────────────────────────────────────────────

@@ -17,6 +17,9 @@ import {
   loadClientAttention, loadDLPActivity, loadMaintenanceUpsell,
   type ClientAttentionItem, type TouchpointItem, type DLPItem, type VisitItem,
 } from "./today-view-client-lifecycle";
+import {
+  loadDrawingsAndSpecs, type DrawingsAndSpecsSection,
+} from "./today-view-draftsperson";
 
 /**
  * Today View — the personalized action inbox served to /dashboard/today.
@@ -98,6 +101,8 @@ export type TodayView = {
     visitsThisWeek: { count: number; items: VisitItem[] };
     upsellsPastDue: { count: number };
   };
+  // Slice multi-role-audit (DR-C1 / DR-H1): draftsperson Today section.
+  drawingsAndSpecs?: DrawingsAndSpecsSection;
 };
 
 function todayISO(): string {
@@ -138,6 +143,8 @@ export async function getTodayViewForUser(
     const wantsClientAttention = role === "owner" || role === "senior_designer" || role === "designer";
     const wantsDlp = role === "owner" || role === "senior_designer" || role === "admin";
     const wantsMaint = role === "owner" || role === "senior_designer" || role === "admin";
+    // Slice multi-role-audit (DR-C1 / DR-H1).
+    const wantsDrawingsAndSpecs = role === "draftsperson";
 
     const [
       pendingApprovalsRaw,
@@ -181,6 +188,11 @@ export async function getTodayViewForUser(
       wantsDlp ? loadDLPActivity(firmId) : Promise.resolve(null),
       wantsMaint ? loadMaintenanceUpsell(firmId) : Promise.resolve(null),
     ]);
+
+    // Draftsperson section runs after visibleIds resolved (uses tx scope).
+    const drawingsAndSpecs = wantsDrawingsAndSpecs
+      ? await loadDrawingsAndSpecs(tx, userId, visibleIds)
+      : null;
 
     // Resolve project names for task entity titles.
     const taskEntityIds = [...overdueRaw, ...todayRaw]
@@ -250,6 +262,7 @@ export async function getTodayViewForUser(
       clientAttention: clientAttention ?? undefined,
       dlpActivity: dlpActivity ?? undefined,
       maintenanceUpsell: maintenanceUpsell ?? undefined,
+      drawingsAndSpecs: drawingsAndSpecs ?? undefined,
     };
   });
 }

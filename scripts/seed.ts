@@ -53,13 +53,16 @@ async function seedFirm(opts: {
     // Additional role-coverage users (slice 3B). Emails prefixed with the
     // firm slug so they're unique across firms.
     const slug = opts.slug;
+    // Slice multi-role-audit (DR-C1): seed a draftsperson user per firm
+    // so the role can actually be exercised end-to-end.
     await tx`
       INSERT INTO users (firm_id, email, name, role) VALUES
-        (${opts.firmId}, ${`owner@${slug}.local`},     ${`${opts.firmName} Owner`},     'owner'),
-        (${opts.firmId}, ${`senior@${slug}.local`},    'Senior Designer',               'senior_designer'),
-        (${opts.firmId}, ${`admin@${slug}.local`},     'Admin Assistant',               'admin'),
-        (${opts.firmId}, ${`supervisor@${slug}.local`},'Site Supervisor',               'site_supervisor'),
-        (${opts.firmId}, ${`contractor@${slug}.local`},'External Contractor',           'contractor_external')
+        (${opts.firmId}, ${`owner@${slug}.local`},        ${`${opts.firmName} Owner`},     'owner'),
+        (${opts.firmId}, ${`senior@${slug}.local`},       'Senior Designer',               'senior_designer'),
+        (${opts.firmId}, ${`admin@${slug}.local`},        'Admin Assistant',               'admin'),
+        (${opts.firmId}, ${`draftsperson@${slug}.local`}, 'Demo Draftsperson',             'draftsperson'),
+        (${opts.firmId}, ${`supervisor@${slug}.local`},   'Site Supervisor',               'site_supervisor'),
+        (${opts.firmId}, ${`contractor@${slug}.local`},   'External Contractor',           'contractor_external')
     `;
     // External contractor gets external_firm_name populated.
     await tx`

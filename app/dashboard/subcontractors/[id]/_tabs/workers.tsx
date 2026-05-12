@@ -27,7 +27,21 @@ function maskPermit(num: string | null): string {
   return `••••${num.slice(-4)}`;
 }
 
-export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers: WorkerRow[]; canEdit: boolean }) {
+/**
+ * canEdit  → SUBCONTRACTOR_EDIT (add/terminate worker, edit core fields)
+ * canEditPermit → WORK_PERMIT_EDIT (edit permit dialog, refresh statuses)
+ *
+ * Slice multi-role-audit (SS-C1): site_supervisor has WORK_PERMIT_EDIT but
+ * not SUBCONTRACTOR_EDIT, so they can update permit data on a worker
+ * without being able to add/terminate workers. Workers are
+ * subcontractor-scoped (not project-scoped), so the per-project
+ * supervisor_if_assigned marker doesn't apply on this page — granted
+ * blanket WORK_PERMIT_EDIT to site_supervisor by policy (limited # of
+ * supervisors per firm).
+ */
+export function WorkersTab({
+  subId, workers, canEdit, canEditPermit,
+}: { subId: string; workers: WorkerRow[]; canEdit: boolean; canEditPermit: boolean }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [pending, setPending] = React.useState(false);
@@ -74,7 +88,7 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm text-muted-foreground">{workers.length} worker{workers.length === 1 ? "" : "s"}</div>
           <div className="flex gap-2">
-            {canEdit && (
+            {canEditPermit && (
               <Button size="sm" variant="outline" onClick={refresh} disabled={pending}>
                 <RefreshCw className="mr-1 h-3 w-3" /> Refresh permit statuses
               </Button>
@@ -137,7 +151,7 @@ export function WorkersTab({ subId, workers, canEdit }: { subId: string; workers
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      {canEdit && (
+                      {canEditPermit && (
                         <Button size="sm" variant="ghost" onClick={() => setPermitDialogWorker(w)} disabled={pending}>
                           Edit permit
                         </Button>

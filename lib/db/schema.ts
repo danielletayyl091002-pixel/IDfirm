@@ -118,6 +118,10 @@ export const firms = pgTable("firms", {
   dlpDefaultMonths: integer("dlp_default_months").notNull().default(12),
   responseSlaByTier: jsonb("response_sla_by_tier").notNull()
     .default(sql`'{"vip": 4, "standard": 24, "one_off": 48, "prospect": 24}'::jsonb`),
+  // Slice multi-role-audit (B1) — see lib/auth/visibility-policy.md.
+  // Default 'firm_open' preserves current behavior (all firm members see
+  // all firm-scoped rows). 'designer_partitioned' is reserved.
+  visibilityModel: text("visibility_model").notNull().default("firm_open"),
   ...timestamps,
 });
 

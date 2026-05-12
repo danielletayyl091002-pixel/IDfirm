@@ -274,3 +274,115 @@ These work smoothly — not just route-renders but actual end-to-end task comple
 - Browser walkthroughs: Owner Today view, Site Supervisor Today view + sidebar audit, Designer Today view + mobile viewport at 390×844.
 - DB inspection: confirmed Firm A has 6 seeded users (no `draftsperson`).
 - Audit:phase1 still 9/9; verify-render still 25/25; no application code was modified during this audit.
+
+---
+
+## Slice multi-role-audit — fix log (2026-05-04)
+
+This audit drove a single follow-up slice. What was closed and what was
+explicitly deferred is recorded below; the slice commit body is the
+source of truth for the per-finding diff.
+
+### Closed (Wave A — mechanical)
+
+- **A1 / SS-C1 / SS-C2 / SS-H2** — site supervisor field-write
+  permissions. Introduced `supervisor_if_assigned` marker (mirrors
+  `designer_if_owner`); WORK_PERMIT_EDIT granted firm-wide to
+  site_supervisor (workers list isn't project-scoped); TOUCHPOINT_MANAGE
+  + DOCUMENT_VERSION_REPLACE granted via supervisor_if_assigned. Touchpoint
+  server actions resolve project scope before gating. Document replace
+  + UI gates resolve project scope from the doc's associated project.
+- **A2 / dead permission cleanup** — removed `CLIENT_VIEW_ASSIGNED` and
+  `FINANCIALS_VIEW_OWN_PROJECTS` (defined but never imported). Permission
+  count dropped from 87 to 85.
+- **A3 / M1** — Today hero pill row uses `grid grid-cols-2 sm:flex` so
+  "milestones need signoff" no longer truncates at 390px.
+- **A3 / M2** — procurement sub-nav switched to `overflow-x-auto
+  whitespace-nowrap` so it scrolls horizontally instead of wrapping.
+- **A3 / M3** — Table component now wraps in `overflow-x-auto` with
+  `min-w-[640px]` on the inner table, giving every list page a horizontal
+  scroll affordance at narrow viewports (chosen over a per-page mobile
+  card refactor for slice scope).
+- **A4 / O-M1** — Today refresh button switched from full navigation
+  (`<Link href="/dashboard/today">`) to client-side `router.refresh()`.
+
+### Closed (Wave B — policy with explicit defaults)
+
+- **B1 / D-C1** — visibility model column added to firms with default
+  `firm_open` (see `lib/auth/visibility-policy.md`). Designer
+  partitioning is reserved but not implemented; pilot signal will drive
+  activation. Existing firm-scoped RLS continues to enforce cross-firm
+  isolation absolutely.
+- **B2 / DR-C1 / DR-H1** — draftsperson seeded per firm
+  (`draftsperson@<slug>.local` / "Demo Draftsperson"); a new
+  "Drawings & specs" Today section surfaces drawing/spec tasks +
+  drawings-folder document counts on visible projects. Granted firm-wide
+  DOCUMENT_VERSION_REPLACE (default firm_open visibility — per-project
+  scoping deferred until designer_partitioned is activated).
+
+### Deferred (Wave C — pilot-signal driven)
+
+- **O-H2** — unified cross-role notification stream → Phase 4
+  (notifications architecture).
+- **O-H1** — greeting algorithm — pilot users have real first names;
+  pilot signal will tell us if it matters.
+- **A-H1** — admin-tailored Today view tuning → wait for actual admin to
+  surface needs after pilot day 3.
+- **A-H2** — invoice bulk-action surface (select all overdue → send
+  reminder) → wait for AR-chaser admin signal.
+- **D-H1** — designer can't add to library → defer policy question;
+  firms differ on whether to gate via senior approval.
+- **D-H2** — "my projects" filter on projects list — user can already
+  surface via Today view "My work at a glance"; defer until pilot
+  reports it's friction.
+- **SD-H1** — senior cannot release retention → defer (DEPOSIT_RELEASE
+  is owner-only by financial-gravity policy choice).
+- **SD-H2** — senior cannot edit client tier → defer
+  (CLIENT_TIER_OVERRIDE owner-only is policy choice).
+- **SD-M1** — senior team-view of designers' workload → wait for pilot
+  input on multi-designer firms.
+- **SS-H1** — site-supervisor Today view sections (daily logs you owe /
+  workers on site / permit-expiring / defects to investigate) → wait for
+  pilot supervisor to confirm shape before building 4 sections.
+- **SS-H3** — sidebar role filtering → defer until pilot supervisor
+  confirms which items are friction vs. occasional reference.
+- **SS-M1** — project-detail 15-tab strip on mobile → mitigated by A3
+  horizontal scroll fix.
+- **SS-M2** — daily log "Take photo" intent vs. gallery → field-mobile
+  capture UX is its own slice; defer.
+- **D-M1** — "Awaiting senior approval" state visible to designer →
+  minor; designer can refresh `/dashboard/my-requests` for now.
+
+### Deferred draftsperson workflows (DR-* appendix)
+
+The B2 "minimum surface" closes DR-C1 and DR-H1 by giving the role a
+seeded user, a Today section, and document version-replace rights. The
+following deeper workflows are recorded for future slices:
+
+- **Drawing ↔ spec linkage (formal model).** No relation table yet;
+  drawings and specs are both `documents` rows distinguished only by
+  folder placement. A formal `drawing_id ↔ spec_id` table would unlock
+  spec-version-against-drawing-version reconciliation.
+- **Drawing approval workflow.** Approval table currently models
+  quote / variation / payment_run / library_*; no drawing_revision
+  approval kind exists. Pending pilot ask before designing the state
+  machine.
+- **Drawing markup tools.** Currently the only annotation surface is
+  `notes`. Mobile-friendly draw-on-image markup is its own slice.
+- **Draftsperson task type / assignment.** Tasks have no role-specific
+  type; the heuristic "title contains 'drawing' or 'spec'" is the
+  best-effort matcher in `lib/db/queries/today-view-draftsperson.ts`.
+  A formal draftsperson task subtype would let dispatch flow from
+  designer → draftsperson cleanly.
+
+### Revert / activation paths
+
+- **B1 visibility_model**: see `lib/auth/visibility-policy.md`. Revert =
+  drop column via a follow-up migration; activate `designer_partitioned`
+  by wiring `getFirmVisibilityModel(firmId)` into the affected list
+  queries + adding entity-level ACL on detail pages.
+- **B2 draftsperson DOCUMENT_VERSION_REPLACE**: revert by removing
+  `"draftsperson"` from the DOCUMENT_VERSION_REPLACE allow list in
+  `lib/auth/permissions.ts`; activate per-project scoping by switching
+  the grant to `SUPERVISOR_IF_ASSIGNED` (or a new
+  `DRAFTSPERSON_IF_ASSIGNED` marker) once designer_partitioned ships.

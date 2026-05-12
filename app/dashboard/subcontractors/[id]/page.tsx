@@ -50,6 +50,10 @@ export default async function SubcontractorDetailPage({ params }: { params: Prom
   const canEdit = hasPermission(s, "SUBCONTRACTOR_EDIT");
   const canBlacklist = hasPermission(s, "SUBCONTRACTOR_BLACKLIST");
   const canRateCard = hasPermission(s, "SUBCONTRACTOR_RATE_CARD_EDIT");
+  // Slice multi-role-audit (SS-C1): WORK_PERMIT_EDIT separately granted
+  // to site_supervisor (workers list isn't project-scoped — see
+  // _tabs/workers.tsx note).
+  const canEditPermit = hasPermission(s, "WORK_PERMIT_EDIT");
 
   return (
     <div>
@@ -97,7 +101,7 @@ export default async function SubcontractorDetailPage({ params }: { params: Prom
           <OverviewTab sub={detail.sub} metrics={metrics} canEdit={canEdit} canBlacklist={canBlacklist} />
         </TabsContent>
         <TabsContent value="workers" className="mt-4">
-          <WorkersTab subId={id} workers={workers} canEdit={canEdit} />
+          <WorkersTab subId={id} workers={workers} canEdit={canEdit} canEditPermit={canEditPermit} />
         </TabsContent>
         <TabsContent value="rate-cards" className="mt-4">
           <RateCardsTab subId={id} cards={detail.rateCards} canEdit={canRateCard} />

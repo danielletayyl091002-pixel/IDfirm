@@ -4,14 +4,21 @@ import type { UserRole } from "@/lib/db/schema";
  * Pure permission matrix. No DB calls. Consumed by both server actions
  * (via requirePermission) and UI gating (<PermissionGate>).
  *
- * `designer_if_owner` is a sentinel — when present in an allow list, the
- * caller must also pass context.ownerId matching user.id. Used for
- * operations where a designer can act on their own project but not
- * others' (e.g., PROJECT_EDIT, PROJECT_TRANSITION_PHASE).
+ * Sentinels (project-scoped role markers):
+ *   - `designer_if_owner` — caller must pass context.ownerId matching
+ *     user.id. Used for operations where a designer can act on their own
+ *     project but not others' (e.g., PROJECT_EDIT, PROJECT_TRANSITION_PHASE).
+ *   - `supervisor_if_assigned` — caller must pass context.supervisorId
+ *     matching user.id (i.e., projects.site_supervisor_user_id). Used for
+ *     field-write operations the site supervisor performs on the projects
+ *     they supervise (WORK_PERMIT_EDIT, TOUCHPOINT_MANAGE,
+ *     DOCUMENT_VERSION_REPLACE — slice multi-role-audit / SS-C1, SS-C2,
+ *     SS-H2).
  */
 
 const DESIGNER_IF_OWNER = "designer_if_owner" as const;
-type RoleOrMarker = UserRole | typeof DESIGNER_IF_OWNER;
+const SUPERVISOR_IF_ASSIGNED = "supervisor_if_assigned" as const;
+type RoleOrMarker = UserRole | typeof DESIGNER_IF_OWNER | typeof SUPERVISOR_IF_ASSIGNED;
 
 export const PERMISSIONS = {
   // ── Quotes ─────────────────────────────────────────────────────────
@@ -33,7 +40,8 @@ export const PERMISSIONS = {
 
   // ── Financials ─────────────────────────────────────────────────────
   FINANCIALS_VIEW_ALL:         ["owner", "senior_designer", "admin"],
-  FINANCIALS_VIEW_OWN_PROJECTS:["designer"],
+  // FINANCIALS_VIEW_OWN_PROJECTS removed in slice multi-role-audit (A2):
+  // dead code — replaced by FINANCIALS_OWN_PROJECTS in slice 3G-B.
   VARIATION_APPROVE:           ["owner", "senior_designer"],
   PAYMENT_RUN_CREATE:          ["owner", "admin"],
   PAYMENT_RUN_SUBMIT_APPROVAL: ["owner", "admin"],
@@ -60,8 +68,13 @@ export const PERMISSIONS = {
 
   // ── Clients ────────────────────────────────────────────────────────
   CLIENT_TIER_EDIT:            ["owner"],
+  // CLIENT_VIEW_ALL gates the VIP / client-pipeline page (a
+  // privileged-only roll-up view). Per-row client visibility is governed
+  // by firms.visibility_model (default 'firm_open' — all firm members
+  // see all clients). See lib/auth/visibility-policy.md.
+  // CLIENT_VIEW_ASSIGNED was removed in slice multi-role-audit (B1) —
+  // it was defined but never imported.
   CLIENT_VIEW_ALL:             ["owner", "senior_designer", "admin"],
-  CLIENT_VIEW_ASSIGNED:        ["designer"],
   CLIENT_CREATE:               ["owner", "senior_designer", "admin"],
   LEAD_CREATE:                 ["owner", "senior_designer", "designer", "admin"],
 
@@ -103,11 +116,21 @@ export const PERMISSIONS = {
 
   // ── MOM work permits on workers (slice 3D.2-A) ─────────────────────
   WORK_PERMIT_VIEW:    ["owner", "senior_designer", "admin", "site_supervisor"],
-  WORK_PERMIT_EDIT:    ["owner", "senior_designer", "admin"],
+  // Slice multi-role-audit / SS-C1: site_supervisor granted firm-wide
+  // WORK_PERMIT_EDIT (workers belong to subcontractors, not projects, so
+  // the per-project supervisor_if_assigned marker doesn't apply here —
+  // documented in app/dashboard/subcontractors/[id]/_tabs/workers.tsx).
+  WORK_PERMIT_EDIT:    ["owner", "senior_designer", "admin", "site_supervisor"],
 
   // ── File UX foundation (slice 3F-A) ────────────────────────────────
   DOCUMENT_FOLDER_MANAGE:    ["owner", "senior_designer", "admin"],
-  DOCUMENT_VERSION_REPLACE:  ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin"],
+  // Slice multi-role-audit / SS-H2: site_supervisor can replace document
+  // versions on the projects they supervise (supervisor_if_assigned).
+  // Slice multi-role-audit / B2: draftsperson granted firm-wide
+  // DOCUMENT_VERSION_REPLACE so they can revise drawings/specs (default
+  // visibility model is firm_open; per-project scoping deferred until
+  // designer_partitioned visibility is activated).
+  DOCUMENT_VERSION_REPLACE:  ["owner", "senior_designer", DESIGNER_IF_OWNER, SUPERVISOR_IF_ASSIGNED, "admin", "draftsperson"],
   DOCUMENT_VERSION_RESTORE:  ["owner", "senior_designer", "admin"],
 
   // ── Financial intelligence (slice 3G Part B) ───────────────────────
@@ -123,7 +146,9 @@ export const PERMISSIONS = {
   CLIENT_RELATIONSHIP_NOTES_VIEW:  ["owner", "senior_designer"],
   CLIENT_RELATIONSHIP_NOTES_EDIT:  ["owner", "senior_designer"],
   TOUCHPOINT_VIEW:                 ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
-  TOUCHPOINT_MANAGE:               ["owner", "senior_designer", DESIGNER_IF_OWNER, "admin"],
+  // Slice multi-role-audit / SS-C2: site_supervisor can manage
+  // touchpoints on projects they supervise (supervisor_if_assigned).
+  TOUCHPOINT_MANAGE:               ["owner", "senior_designer", DESIGNER_IF_OWNER, SUPERVISOR_IF_ASSIGNED, "admin"],
   DLP_MANAGE:                      ["owner", "senior_designer", "admin"],
   DLP_CLOSE:                       ["owner"],
   DEFECT_RAISE:                    ["owner", "senior_designer", "designer", "admin", "draftsperson", "site_supervisor"],
@@ -144,6 +169,10 @@ export type PermissionContext = {
   ownerId?: string;
   /** Project id — used for role=site_supervisor / contractor_external project-scoped checks. */
   projectId?: string;
+  /** Site supervisor user id of the project being acted on — for
+   * `supervisor_if_assigned` checks. Caller looks up
+   * projects.site_supervisor_user_id and passes it here. */
+  supervisorId?: string;
 };
 
 export function hasPermission(
@@ -155,6 +184,7 @@ export function hasPermission(
   const allow = PERMISSIONS[permission] as readonly RoleOrMarker[];
   if (allow.includes(user.role)) return true;
   if (allow.includes(DESIGNER_IF_OWNER) && user.role === "designer" && context.ownerId === user.id) return true;
+  if (allow.includes(SUPERVISOR_IF_ASSIGNED) && user.role === "site_supervisor" && context.supervisorId === user.id) return true;
   return false;
 }
 

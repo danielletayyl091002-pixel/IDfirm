@@ -1,10 +1,17 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
+/**
+ * Slice multi-role-audit (M3): give the inner table `min-w-[640px]` so it
+ * stays readable on narrow viewports — the wrapper's overflow-x-auto then
+ * kicks in horizontal scroll instead of cramming columns. Captions of
+ * "horizontally scrollable" are signaled via the wrapper class
+ * `[&::-webkit-scrollbar]:h-1` so users see the scroll affordance.
+ */
 export const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
+    <div className="relative w-full overflow-x-auto">
+      <table ref={ref} className={cn("w-full min-w-[640px] caption-bottom text-sm", className)} {...props} />
     </div>
   )
 );

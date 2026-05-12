@@ -54,6 +54,25 @@ function main() {
     "draftsperson + ownerId=self → PROJECT_EDIT still denied (marker is designer-only)",
   );
 
+  // Slice multi-role-audit (SS-C2 / SS-H2): supervisor_if_assigned marker.
+  console.log("\nContext-sensitive 'supervisor_if_assigned':");
+  check(
+    hasPermission({ id: "s1", role: "site_supervisor" }, "TOUCHPOINT_MANAGE", { supervisorId: "s1" }) === true,
+    "site_supervisor + supervisorId=self → TOUCHPOINT_MANAGE allowed",
+  );
+  check(
+    hasPermission({ id: "s1", role: "site_supervisor" }, "TOUCHPOINT_MANAGE", { supervisorId: "s2" }) === false,
+    "site_supervisor + supervisorId=other → TOUCHPOINT_MANAGE denied",
+  );
+  check(
+    hasPermission({ id: "s1", role: "site_supervisor" }, "DOCUMENT_VERSION_REPLACE", { supervisorId: "s1" }) === true,
+    "site_supervisor + supervisorId=self → DOCUMENT_VERSION_REPLACE allowed",
+  );
+  check(
+    hasPermission({ id: "s1", role: "site_supervisor" }, "DOCUMENT_VERSION_REPLACE", { supervisorId: "s2" }) === false,
+    "site_supervisor + supervisorId=other → DOCUMENT_VERSION_REPLACE denied",
+  );
+
   // isActive=false denies everything.
   console.log("\nisActive=false denies all:");
   check(
@@ -62,7 +81,7 @@ function main() {
   );
 
   console.log("\n=== Summary ===");
-  if (failures.length === 0) { console.log(`ALL PASS (${total} pairs + 5 context checks)`); process.exit(0); }
+  if (failures.length === 0) { console.log(`ALL PASS (${total} pairs + 9 context checks)`); process.exit(0); }
   else {
     console.log(`${failures.length} failure(s):`);
     for (const f of failures.slice(0, 30)) console.log("  - " + f);

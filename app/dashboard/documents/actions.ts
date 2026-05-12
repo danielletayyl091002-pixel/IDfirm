@@ -25,6 +25,7 @@ import {
 } from "@/lib/db/queries/document-uploads";
 import { requirePermission } from "@/lib/auth/permissions";
 import { sessionWithRole } from "@/lib/auth/with-permission";
+import { getProjectScope } from "@/lib/auth/project-scope";
 import { db } from "@/lib/db/client";
 import { documents } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -176,14 +177,13 @@ export async function replaceDocumentAction(formData: FormData) {
   const file = formData.get("file");
   if (!(file instanceof File)) return { ok: false as const, error: "no_file" };
   const replacementReason = (formData.get("replacementReason") as string | null) ?? null;
-  // Designer-if-owner: pass projectId of the document (best-effort) as ownerId
-  // proxy — DESIGNER_IF_OWNER on this perm uses project ownership semantics.
+  // Slice multi-role-audit (SS-H2): resolve project scope so designer's
+  // designer_if_owner and site_supervisor's supervisor_if_assigned
+  // markers fire when the user is the owner / supervisor of the document's
+  // associated project.
   const projectId = await getDocumentOwnerProjectId(s.firmId, documentId);
-  requirePermission(
-    s,
-    "DOCUMENT_VERSION_REPLACE",
-    { ownerId: s.id, projectId: projectId ?? undefined },
-  );
+  const scope = projectId ? await getProjectScope(s.firmId, projectId) : {};
+  requirePermission(s, "DOCUMENT_VERSION_REPLACE", scope);
   const buffer = Buffer.from(await file.arrayBuffer());
   const r = await qReplaceDocument(s.firmId, {
     documentId,

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getDevSession } from "@/lib/auth/dev-login";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { hasPermission } from "@/lib/auth/permissions";
+import { getProjectScope } from "@/lib/auth/project-scope";
 import { getDocument, recordDocumentView } from "@/lib/db/queries/documents";
 import { listVersions } from "@/lib/db/queries/document-versions";
 import { listFolders } from "@/lib/db/queries/document-folders";
@@ -36,14 +37,16 @@ export default async function DocDetailPage({
 
   await recordDocumentView(s.firmId, id, s.userId, null).catch(() => {});
 
-  const [versions, folders] = await Promise.all([
+  const [versions, folders, projectScope] = await Promise.all([
     listVersions(s.firmId, id),
     listFolders(s.firmId, doc.associatedProjectId ? { projectId: doc.associatedProjectId } : undefined),
+    // Slice multi-role-audit (SS-H2): resolve owner + supervisor of the
+    // doc's associated project so designer_if_owner +
+    // supervisor_if_assigned markers fire for the right users.
+    doc.associatedProjectId ? getProjectScope(s.firmId, doc.associatedProjectId) : Promise.resolve({}),
   ]);
 
-  const canReplace = ses ? hasPermission(ses, "DOCUMENT_VERSION_REPLACE", {
-    ownerId: ses.id, projectId: doc.associatedProjectId ?? undefined,
-  }) : false;
+  const canReplace = ses ? hasPermission(ses, "DOCUMENT_VERSION_REPLACE", projectScope) : false;
   const canRestore = ses ? hasPermission(ses, "DOCUMENT_VERSION_RESTORE") : false;
   const canManage = ses ? hasPermission(ses, "DOCUMENT_FOLDER_MANAGE") : false;
 

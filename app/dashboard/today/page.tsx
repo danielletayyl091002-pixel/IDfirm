@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
-import { RefreshCw } from "lucide-react";
 import { sessionWithRole } from "@/lib/auth/with-permission";
 import { getTodayViewForUser } from "@/lib/db/queries/today-view";
+import { RefreshButton } from "./_sections/refresh-button";
 import { ContentCard, ContentCardBody } from "@/components/layout/content-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ApprovalsSection } from "./_sections/approvals-section";
@@ -23,6 +22,7 @@ import { FinancialAlertsSection, loadFinancialAlerts } from "./_sections/financi
 import { ClientAttentionSection } from "./_sections/client-attention";
 import { DLPActivitySection } from "./_sections/dlp-activity";
 import { MaintenanceUpsellSection } from "./_sections/maintenance-upsell";
+import { DrawingsAndSpecsSection } from "./_sections/drawings-specs";
 import { hasPermission } from "@/lib/auth/permissions";
 import { getOverduePermits, getPermitsExpiringWithin } from "@/lib/db/queries/permits";
 import { getExpiring } from "@/lib/db/queries/subcontractor-compliance";
@@ -131,16 +131,16 @@ export default async function TodayPage() {
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground tabular-nums">{todayLabel}</span>
-          <Link href="/dashboard/today" className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted">
-            <RefreshCw className="h-3 w-3" /> Refresh
-          </Link>
+          <RefreshButton />
         </div>
       </header>
 
-      {/* Hero action-count card */}
+      {/* Hero action-count card.
+          Slice multi-role-audit (M1): 2-column grid on mobile so the
+          'milestones need signoff' label doesn't truncate at 390px. */}
       <div className={`rounded-2xl border p-5 shadow-sm ${totalActions > 0 ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}>
         {totalActions > 0 ? (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2">
             <HeroCount href="#approvals" count={counts.approvals} label="approvals" />
             <HeroCount href="#tasks" count={counts.overdueTasks} label="overdue tasks" />
             <HeroCount href="#milestones" count={counts.signoff} label="milestones need signoff" />
@@ -185,6 +185,7 @@ export default async function TodayPage() {
       {view.clientAttention && <ClientAttentionSection data={view.clientAttention} />}
       {view.dlpActivity && <DLPActivitySection data={view.dlpActivity} />}
       {view.maintenanceUpsell && <MaintenanceUpsellSection data={view.maintenanceUpsell} />}
+      {view.drawingsAndSpecs && <DrawingsAndSpecsSection data={view.drawingsAndSpecs} />}
       <ActivitySection rows={view.recentActivity} />
     </div>
   );

@@ -1,0 +1,150 @@
+fix: multi-role audit findings (Waves A+B) — Site Supervisor permissions, mobile polish, dead permission cleanup; visibility-policy=firm_open (B1 default, see commit for revert); draftsperson minimum surface (B2 default, see commit for revert)
+
+Closes the actionable findings from the multi-role audit (commit ce52e35).
+
+## Wave A (mechanical) — closed
+
+A1. Site Supervisor field permissions
+- New sentinel: `supervisor_if_assigned` (lib/auth/permissions.ts). Mirrors
+  designer_if_owner: hasPermission consults context.supervisorId and
+  fires when projects.site_supervisor_user_id === user.id.
+- TOUCHPOINT_MANAGE: added supervisor_if_assigned (SS-C2).
+- DOCUMENT_VERSION_REPLACE: added supervisor_if_assigned (SS-H2).
+- WORK_PERMIT_EDIT: granted site_supervisor firm-wide (SS-C1). Workers
+  are subcontractor-scoped, not project-scoped, so the per-project
+  marker doesn't apply — documented in
+  app/dashboard/subcontractors/[id]/_tabs/workers.tsx note.
+- New helper: lib/auth/project-scope.ts resolves project ownerId +
+  supervisorId for action callers. withDynamicPermission added to
+  lib/auth/with-permission.ts so server actions can resolve scope
+  from a DB lookup before the gate fires (touchpoint actions wired
+  this way).
+- Server actions touched: app/dashboard/clients/actions.ts (touchpoint
+  create/complete/skip), app/dashboard/documents/actions.ts
+  (replaceDocument).
+- UI gating updated: app/dashboard/projects/[id]/page.tsx (touchpoints
+  tab respects supervisorId), app/dashboard/subcontractors/[id]/page.tsx
+  + _tabs/workers.tsx (Edit permit + Refresh permit statuses surface
+  via canEditPermit independent of canEdit).
+- scripts/verify-permission-matrix.ts grows to "588 pairs + 9 context
+  checks" (added 4 supervisor_if_assigned assertions on top of existing
+  5 designer_if_owner + isActive=false cases).
+
+A2. Dead permission cleanup
+- Removed CLIENT_VIEW_ASSIGNED (defined :63, never imported anywhere —
+  superseded by firm-scoped visibility model in B1).
+- Removed FINANCIALS_VIEW_OWN_PROJECTS (defined :36, never imported —
+  superseded by FINANCIALS_OWN_PROJECTS in slice 3G-B).
+- No other zero-reference permissions found (greppable PERMISSIONS keys
+  cross-checked against lib/ + app/ usage).
+- Permission count: 84 keys × 7 roles = 588 pairs.
+
+A3. Mobile responsiveness (390×844)
+- M1: Today hero pill row now uses `grid-cols-2 gap-x-4 gap-y-3 sm:flex
+  sm:flex-wrap` so the "milestones need signoff" label doesn't truncate
+  at 390px. app/dashboard/today/page.tsx.
+- M2: Procurement sub-nav switches from `flex` to
+  `flex overflow-x-auto whitespace-nowrap` with `flex-shrink-0` on each
+  Link — horizontal scroll instead of wrapping.
+  app/dashboard/procurement/layout.tsx.
+- M3: Table primitive wrapped in `overflow-x-auto` with inner
+  `min-w-[640px]` so narrow viewports get horizontal scroll instead of
+  cramming columns. components/ui/table.tsx — propagates to every
+  table in the app.
+
+A4 (O-M1). Today refresh button
+- New _sections/refresh-button.tsx ("use client") uses router.refresh()
+  inside startTransition — incremental refetch in place, no full page
+  navigation, scroll position preserved.
+
+## Wave B (policy) — closed with defaults
+
+B1. D-C1 horizontal data leak — POLICY DEFAULT: visibility_model='firm_open'
+- migration 0025_visibility_policy.sql: ALTER TABLE firms ADD COLUMN
+  visibility_model text NOT NULL DEFAULT 'firm_open' CHECK
+  (visibility_model IN ('firm_open','designer_partitioned')).
+- lib/auth/visibility-policy.md documents the contract: all firm
+  members see all firm-scoped rows (current behavior). RLS continues
+  to enforce cross-firm isolation absolutely. `designer_partitioned`
+  is reserved for future activation.
+- Schema binding added to lib/db/schema.ts firms table.
+- No list-query changes in this slice — current behavior preserved.
+- Activation requires wiring viewer-scope filters into listClients /
+  listLeads / listQuotes / listInvoices / listContracts plus
+  entity-level ACL on the corresponding detail pages — steps documented
+  in lib/auth/visibility-policy.md.
+
+REVERT INSTRUCTIONS for B1 (if pilot is 15+ person firm and per-row
+partitioning is needed before pilot):
+1. Flip a specific firm's flag:
+   `UPDATE firms SET visibility_model = 'designer_partitioned' WHERE id = '<firm-uuid>';`
+2. Then implement the viewer-scope filters per visibility-policy.md
+   activation steps. The flag itself is the no-op switch; the query-
+   layer changes are the activation work.
+3. To fully roll back B1 (drop the column entirely):
+   `git revert <this-commit-sha>` then
+   `ALTER TABLE firms DROP COLUMN visibility_model;` in a new migration.
+
+B2. DR-C1 draftsperson — POLICY DEFAULT: minimum-viable surface
+- scripts/seed.ts: seeds 1 draftsperson per firm (Demo Draftsperson /
+  draftsperson@<slug>.local). Role now testable end-to-end.
+- DOCUMENT_VERSION_REPLACE: granted to draftsperson firm-wide. They can
+  upload drawing revisions. (Per-project scoping deferred until
+  designer_partitioned activates.)
+- lib/db/queries/today-view-draftsperson.ts: loadDrawingsAndSpecs
+  surfaces (a) user's open tasks with 'drawing'/'spec' in title and
+  (b) document count per project for folders named 'drawings'/'specs'.
+- app/dashboard/today/_sections/drawings-specs.tsx renders the section
+  with a warm empty state ("Nothing assigned right now.").
+- lib/db/queries/today-view.ts: TodayView.drawingsAndSpecs optional
+  field; loaded only when role === 'draftsperson'.
+
+REVERT INSTRUCTIONS for B2 (if pilot has no draftsperson and the
+minimum surface is over-built):
+1. Drop the section by removing the conditional in
+   lib/db/queries/today-view.ts and deleting
+   app/dashboard/today/_sections/drawings-specs.tsx +
+   lib/db/queries/today-view-draftsperson.ts.
+2. Remove draftsperson from the DOCUMENT_VERSION_REPLACE allow list
+   in lib/auth/permissions.ts.
+3. Remove the seed row in scripts/seed.ts.
+   No schema change needed.
+
+If pilot has a dedicated draftsperson and current minimum surface is
+under-built: layer on drawing-spec linkage, drawing approval workflow,
+and dedicated drawing markup tools — all explicitly deferred. See
+MULTI-ROLE-AUDIT.md "Deferred" appendix.
+
+## Wave C (deferred) — documented in MULTI-ROLE-AUDIT.md
+
+Findings not fixed in this slice (see audit doc for full rationale):
+- O-H2 cross-role notification stream — Phase 4 (real-time infra).
+- SD-M1 senior team-view — wait for pilot input on multi-designer firms.
+- A-H1 admin-tailored Today sections — wait for real admin to surface.
+- D-H1 designer add-to-library — policy question, defer.
+- SD-H1/H2 senior retention release + tier edit — defensible owner-only;
+  confirm with pilot.
+- M3 project detail tab overflow (15 tabs) — needs design decision.
+- Per-firm Today tuning beyond draftsperson minimum — speculative.
+
+## Gate sweep
+
+- pnpm typecheck: clean.
+- verify-multi-role-fixes: ALL PASS (15 checks).
+- verify-permission-matrix: ALL PASS (588 pairs + 9 context checks).
+- verify-render: 25/25.
+- audit:phase1: 10/10 (incl. check 11 render guard) + 3 standing
+  deferrals (#8, #9, #100).
+- pnpm test: 175/175.
+- pnpm test:rls: 43/43.
+- Browser-verified: draftsperson can sign in (draftsperson@alpha.local),
+  Today view renders, "Drawings & specs" section present.
+
+Files: 7 new (drizzle/migrations/0025_visibility_policy.sql,
+lib/auth/visibility-policy.md, lib/auth/project-scope.ts,
+lib/db/queries/today-view-draftsperson.ts,
+app/dashboard/today/_sections/drawings-specs.tsx,
+app/dashboard/today/_sections/refresh-button.tsx,
+scripts/verify-multi-role-fixes.ts), 16 modified.
+
+Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>

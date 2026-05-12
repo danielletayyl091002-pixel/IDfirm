@@ -38,7 +38,8 @@
     "verify:invoices-list": "tsx scripts/verify-invoices-list.ts",
     "verify:polish-bundle": "tsx scripts/verify-polish-bundle.ts",
     "verify:schema-fixes": "tsx scripts/verify-schema-fixes.ts",
-    "verify:leads-add": "tsx scripts/verify-leads-add.ts"
+    "verify:leads-add": "tsx scripts/verify-leads-add.ts",
+    "verify:multi-role-fixes": "tsx scripts/verify-multi-role-fixes.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.90.0",

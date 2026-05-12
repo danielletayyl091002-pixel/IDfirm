@@ -71,7 +71,15 @@ export default async function ProjectDetailPage({
     || can("FINANCIALS_OWN_PROJECTS", { ownerId: project.ownerUserId ?? undefined });
   const canManageFolders = can("DOCUMENT_FOLDER_MANAGE");
   const canViewDlpDefects = can("DLP_MANAGE") || can("DEFECT_MANAGE") || can("DEFECT_RAISE");
-  const canViewTouchpoints = can("TOUCHPOINT_VIEW") || can("TOUCHPOINT_MANAGE");
+  // Project-scoped touchpoint manage: include supervisorId so site
+  // supervisors of this project pass the supervisor_if_assigned gate
+  // (slice multi-role-audit / SS-C2).
+  const projectScopeCtx = {
+    ownerId: project.ownerUserId ?? undefined,
+    supervisorId: project.siteSupervisorUserId ?? undefined,
+  };
+  const canManageTouchpoints = can("TOUCHPOINT_MANAGE", projectScopeCtx);
+  const canViewTouchpoints = can("TOUCHPOINT_VIEW") || canManageTouchpoints;
   const canViewMaintenance = can("MAINTENANCE_CONTRACT_MANAGE");
   const tabPerms: Record<ProjectTabKey, boolean> = {
     overview: true, milestones: true, linked: true, documents: true, "daily-logs": true,
@@ -129,7 +137,7 @@ export default async function ProjectDetailPage({
         />
       )}
       {activeTab === "touchpoints" && canViewTouchpoints && (
-        <TouchpointsTab firmId={s.firmId} projectId={id} clientId={project.clientId} canManage={can("TOUCHPOINT_MANAGE")} />
+        <TouchpointsTab firmId={s.firmId} projectId={id} clientId={project.clientId} canManage={canManageTouchpoints} />
       )}
       {activeTab === "maintenance" && canViewMaintenance && (
         <MaintenanceTab firmId={s.firmId} projectId={id} clientId={project.clientId} canManage={can("MAINTENANCE_CONTRACT_MANAGE")} />
