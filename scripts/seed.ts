@@ -1025,6 +1025,14 @@ async function main() {
   await refreshAllFinancialMetrics(FIRM_A);
   await refreshAllFinancialMetrics(FIRM_B);
 
+  // Defensive reconciliation — every fully-paid invoice has
+  // paid_amount_cents = total_cents. Mirrors migration 0024's backfill
+  // so seed paths that didn't set the column individually are caught.
+  await client`
+    UPDATE invoices SET paid_amount_cents = total_cents
+     WHERE paid_at IS NOT NULL AND paid_amount_cents <> total_cents
+  `;
+
   console.log("seed complete");
   console.log(`  FIRM_A = ${FIRM_A}`);
   console.log(`  FIRM_B = ${FIRM_B}`);
@@ -1047,9 +1055,12 @@ async function seedFinancialIntelligenceDemo(firmId: string) {
     `;
 
     // 2) Mark seeded invoice as paid (provides actual revenue) — pick the first one.
+    // paid_amount_cents = total_cents to mirror the schema-fixes
+    // backfill invariant (a fully-paid invoice has paid_amount = total).
     await tx`
       UPDATE invoices SET status = 'paid', due_date = COALESCE(due_date, now() - interval '20 days'),
-                          paid_at = now() - interval '5 days'
+                          paid_at = now() - interval '5 days',
+                          paid_amount_cents = total_cents
        WHERE firm_id = ${firmId} AND id IN (SELECT id FROM invoices WHERE firm_id = ${firmId} ORDER BY created_at LIMIT 1)
     `;
 
@@ -1405,8 +1416,8 @@ async function seedClientLifecycleData(firmId: string) {
       }
       if (demoProjectId) {
         await tx`
-          INSERT INTO invoices (firm_id, project_id, type, amount_cents, gst_cents, total_cents, status, paid_at)
-          SELECT ${firmId}, ${demoProjectId}, 'final', 25000000, 2250000, 27250000, 'paid', now() - interval '10 days'
+          INSERT INTO invoices (firm_id, project_id, type, amount_cents, gst_cents, total_cents, status, paid_at, paid_amount_cents)
+          SELECT ${firmId}, ${demoProjectId}, 'final', 25000000, 2250000, 27250000, 'paid', now() - interval '10 days', 27250000
            WHERE NOT EXISTS (
              SELECT 1 FROM invoices WHERE firm_id = ${firmId}
                AND project_id = ${demoProjectId} AND amount_cents = 25000000
@@ -1598,6 +1609,36 @@ async function seedClientLifecycleData(firmId: string) {
       `;
     }
   });
+
+  // ── Designer-owned execution-phase project (final-pass: seed an
+  //    in-flight project so the designer's Today view has a
+  //    "needs daily log" item. The [3C] project gets transitioned to
+  //    handover above for DLP demo, so without this the assertion
+  //    "designer sees ≥1 project needing daily log" fails. Idempotent
+  //    on name. ──
+  if (designerId) {
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('app.firm_id', ${firmId}, true)`;
+      const [client0] = await tx<{ id: string }[]>`
+        SELECT id FROM clients WHERE firm_id = ${firmId} ORDER BY created_at LIMIT 1
+      `;
+      if (client0) {
+        await tx`
+          INSERT INTO projects (firm_id, client_id, name, property_address, status,
+                                current_phase, owner_user_id, property_category,
+                                hdb_subtype, hdb_room_type)
+          SELECT ${firmId}, ${client0.id},
+                 '[exec] Designer in-flight project', 'Blk 99 Exec Ave', 'active',
+                 'carpentry', ${designerId},
+                 'condo'::property_category, 'not_applicable'::hdb_subtype, 'not_applicable'::hdb_room_type
+          WHERE NOT EXISTS (
+            SELECT 1 FROM projects
+            WHERE firm_id = ${firmId} AND name = '[exec] Designer in-flight project'
+          )
+        `;
+      }
+    });
+  }
 }
 
 import { pathToFileURL } from "node:url";
